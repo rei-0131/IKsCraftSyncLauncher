@@ -34,6 +34,7 @@ var tests = new List<(string Name, Func<Task> Run)>
     ("公式ランチャーの旧テスト構成を検出し再登録", BuildTests.TrialProfileAsync),
     ("ダッシュボードの追加と差分更新", BuildTests.DashboardAsync),
     ("manifest検証", TestManifestValidationAsync),
+    ("配布権限・手動取り込み・別パック再利用・再接続", DistributionTests.RunAsync),
     ("バージョン情報", TestVersionInformationAsync),
     ("MODプレイ記録・取り込み・比較・復元", ModHistoryTests.RunAsync),
     ("MODプレイ記録・外部照合", ModHistoryTests.LookupAsync),
@@ -124,6 +125,12 @@ static Task TestManifestValidationAsync()
     AssertManifestRejected("mods/../config/example.json", new string('a', 64));
     AssertManifestRejected("saves/world/level.dat", new string('a', 64));
     AssertManifestRejected("mods/example.jar", "not-a-hash");
+    AssertManifestRejected("mods/example.jar", "");
+    AssertManifestRejected("mods/example.jar:stream",new string('a',64));
+    AssertManifestRejected("mods/com1.jar",new string('a',64));
+    AssertManifestRejected("mods/example.jar.",new string('a',64));
+    AssertManifestRejected("config/.env",new string('a',64));
+    AssertManifestRejected("config/secrets/api.json",new string('a',64));
 
     valid.Files.Add(new FileEntry { Path = "MODS/EXAMPLE.JAR", Size = 123, Hash = new string('a', 64) });
     AssertThrows<InvalidDataException>(() => SyncClient.ValidateManifest(valid));
@@ -643,7 +650,7 @@ static async Task TestHostHttpEndpointsAsync()
     string hostUrl = $"http://localhost:{port}";
     string packRoot = Path.Combine(Path.GetTempPath(), $"CraftSyncHttpPack-{Guid.NewGuid():N}");
     Directory.CreateDirectory(Path.Combine(packRoot, "mods"));
-    string servedModPath = Path.Combine(packRoot, "mods", "served.jar");
+    string servedModPath = Path.Combine(packRoot, "mods", "served.dat");
     await File.WriteAllTextAsync(servedModPath, "working-one");
     var sharedPack = new SharedPack
     {
@@ -675,7 +682,9 @@ static async Task TestHostHttpEndpointsAsync()
     settingsService.SaveSettings(testSettings);
 
     var historyStore = new ModHistoryStore(Path.Combine(packRoot, ".craftsync-history"));
-    await using var server = new HostServer($"{hostUrl}/", settingsService, historyStore);
+    using var fakeApi=new HttpClient(new DistributionTests.Fake());
+    await using var server = new HostServer($"{hostUrl}/", settingsService, historyStore)
+        { Distribution=new(new ModMetadataService(fakeApi)) };
     var reportReceived = new TaskCompletionSource<ClientReportEventArgs>(
         TaskCreationOptions.RunContinuationsAsynchronously);
     var progressReceived = new TaskCompletionSource<ClientSyncProgressEventArgs>(
@@ -690,7 +699,9 @@ static async Task TestHostHttpEndpointsAsync()
         server.Start();
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         var history = new ModHistory();
+        await File.WriteAllTextAsync(Path.Combine(packRoot,"mods","served.jar"),"history fixture");
         history.Import(ModHistoryScanner.Scan(packRoot));
+        File.Delete(Path.Combine(packRoot,"mods","served.jar"));
         ModHistoryStore.Save(historyStore.HostFile, history);
         var synced = await historyStore.FetchAsync(hostUrl);
         Assert(synced.History.Single().Files.Single().Jar == "served.jar", "プレイ記録の取得に失敗しました。");
@@ -747,11 +758,12 @@ static async Task TestHostHttpEndpointsAsync()
             sharedPack.Name,
             throwOnError: true);
         string firstServedHash = firstServedManifest!.Files
-            .Single(file => file.Path == "mods/served.jar").Hash;
+            .Single(file => file.Path == "mods/served.dat").Hash;
         string firstServedContent = await client.GetStringAsync(
-            $"{hostUrl}/download?pack={Uri.EscapeDataString(sharedPack.Name)}&file=mods%2Fserved.jar");
+            $"{hostUrl}/download?pack={Uri.EscapeDataString(sharedPack.Name)}&file=mods%2Fserved.dat");
         Assert(firstServedContent == "working-one",
             "作業フォルダのファイルが直接配信されません。");
+        await File.WriteAllTextAsync(Path.Combine(packRoot,"mods","hidden.JAR"),"private");
 
         await File.WriteAllTextAsync(servedModPath, "working-second-longer");
         sharedPack.PackVersion++;
@@ -769,13 +781,19 @@ static async Task TestHostHttpEndpointsAsync()
             sharedPack.Name,
             throwOnError: true);
         string refreshedHash = refreshedManifest!.Files
-            .Single(file => file.Path == "mods/served.jar").Hash;
+            .Single(file => file.Path == "mods/served.dat").Hash;
         Assert(firstServedHash != refreshedHash,
             "作業manifestの更新が配信APIへ反映されません。");
         string refreshedContent = await client.GetStringAsync(
-            $"{hostUrl}/download?pack={Uri.EscapeDataString(sharedPack.Name)}&file=mods%2Fserved.jar");
+            $"{hostUrl}/download?pack={Uri.EscapeDataString(sharedPack.Name)}&file=mods%2Fserved.dat");
         Assert(refreshedContent == "working-second-longer",
             "更新後の作業ファイルが配信されません。");
+        using var blocked=await client.GetAsync($"{hostUrl}/download?pack={sharedPack.Name}&file=mods%2Fhidden.JAR");
+        Assert(blocked.StatusCode==HttpStatusCode.Forbidden,"JAR 個別配信の拒否");
+        using var blockedZip=await client.PostAsync(hostUrl+"/downloadzip",new StringContent(
+            JsonSerializer.Serialize(new { PackName=sharedPack.Name, Files=new[]{"mods/served.dat","mods/hidden.JAR"} })));
+        Assert(blockedZip.StatusCode==HttpStatusCode.Forbidden,"JAR 混在 ZIP の拒否");
+        File.Delete(Path.Combine(packRoot,"mods","hidden.JAR"));
 
         // 共有コード: ホストの「現在配信されている」manifestから作り、貼った側のURLがそのまま配信に使えること。
         ModpackManifest? publishedForShare = await HostServer.ReadPublishedManifestAsync(sharedPack);
@@ -797,7 +815,7 @@ static async Task TestHostHttpEndpointsAsync()
         Assert(manifestFromPaste?.PackVersion == sharedPack.PackVersion,
             "貼り付けた共有コードのURLでパック情報を取得できません。");
         string pastedContent = await client.GetStringAsync(
-            $"{pastedCode.Url}/download?pack={Uri.EscapeDataString(pastedCode.PackName)}&file=mods%2Fserved.jar");
+            $"{pastedCode.Url}/download?pack={Uri.EscapeDataString(pastedCode.PackName)}&file=mods%2Fserved.dat");
         Assert(pastedContent == "working-second-longer",
             "貼り付けた共有コードのURLからファイルを取得できません。");
 
@@ -859,7 +877,7 @@ static async Task TestHostHttpEndpointsAsync()
         try
         {
             for (int i = 0; i < 8; i++)
-                await File.WriteAllTextAsync(Path.Combine(packRoot, "mods", $"zip{i}.jar"), new string('a', 1500 + i));
+                await File.WriteAllTextAsync(Path.Combine(packRoot, "mods", $"zip{i}.dat"), new string('a', 1500 + i));
             var files = await new ManifestBuilder().BuildManifestAsync(packRoot);
             files.PackName = sharedPack.Name;
             await File.WriteAllTextAsync(Path.Combine(packRoot, "manifest_host.json"), JsonSerializer.Serialize(files));
@@ -875,7 +893,7 @@ static async Task TestHostHttpEndpointsAsync()
             Assert(messages.Last().Status == "完了", "同期の終了通知が古い通知に上書きされました。");
 
             var partial = Directory.CreateDirectory(Path.Combine(downloadRoot.FullName, ".craftsync-staging", "mods"));
-            await File.WriteAllTextAsync(Path.Combine(partial.FullName, "zip0.jar"), "aaaa");
+            await File.WriteAllTextAsync(Path.Combine(partial.FullName, "zip0.dat"), "aaaa");
             events.Values.Clear();
             await receiver.SyncFilesAsync(hostUrl, sharedPack.Name, files, downloadRoot.FullName, events,
                 CancellationToken.None, files.Files.Select(f => f.Path));

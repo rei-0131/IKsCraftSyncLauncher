@@ -2,6 +2,10 @@
 
 IKsCraftSyncLauncher is a Windows application for managing Minecraft Java Edition modpacks for a private multiplayer group. It helps a host prepare the server and client from one modpack and keeps players on the same pack version.
 
+## v4.3.1
+
+Update both host and client. Clients fetch verified JARs directly from supported providers or import matching local files. Diagnostic reports retain Minecraft and Windows usernames, UUIDs, XUIDs and client IDs. Review logs before sharing them.
+
 ## How it works
 
 1. The host selects a modpack folder. The launcher reads mod metadata and checks Minecraft versions, loaders and dependencies.
@@ -15,6 +19,8 @@ The launcher uses the CurseForge REST API for identifying installed mods by file
 This repository contains the Windows launcher source and smoke tests. It does not include builds, user settings or mod files.
 
 ## 日本語
+
+v4.3.1 はホストとクライアントを両方更新してください。診断ログとホストへのエラー報告にはユーザー名、UUID、XUID、クライアント ID が残ります。
 
 Minecraft Java Edition で友人と遊ぶための Windows 向けランチャーです。ホストはひとつのパックからサーバー用とクライアント用の構成を作成し、起動を確認してから配信できます。参加者は配信された構成を同期し、過去に遊んだ MOD をパック別・バージョン別に確認できます。
 

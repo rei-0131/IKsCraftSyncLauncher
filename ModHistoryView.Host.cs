@@ -87,7 +87,7 @@ public partial class ModHistoryView
         var progress = new Progress<string>(s => { if (_import == cts) Status.Text = s; });
         try
         {
-            string? key = Environment.GetEnvironmentVariable("CURSEFORGE_API_KEY");
+            string? key = ModDistribution.Key;
             var packs = new List<ScannedPack>();
             var warnings = new List<string>();
             await Task.Run(() =>

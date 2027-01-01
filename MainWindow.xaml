@@ -50,10 +50,20 @@
             <!-- 🎮 クライアント タブ -->
             <TabItem Header=" 🎮 クライアント (プレイ) " FontSize="16" FontWeight="Bold">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
-                <Grid MinWidth="990" MinHeight="735"
+                <Grid MinWidth="830"
                       Width="{Binding ViewportWidth, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
                       Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
                       TextElement.FontSize="14" TextElement.FontWeight="Normal">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Setter Property="MinHeight" Value="650"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsExpanded,ElementName=ClientOptions}" Value="True">
+                                <Setter Property="MinHeight" Value="805"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
                 <Grid Margin="12">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -63,7 +73,7 @@
 
                     <Border Background="#2F3136" CornerRadius="8" Padding="10" Margin="0,0,0,8">
                         <StackPanel>
-                            <DockPanel Margin="0,0,0,8">
+                            <WrapPanel Margin="0,0,0,8">
                                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
                                     <TextBlock Text="接続方式:" VerticalAlignment="Center" Margin="0,0,5,0"/>
                                     <ComboBox Name="ConnectionModeComboBox" Width="100" Height="30" Margin="0,0,8,0" SelectionChanged="ConnectionModeComboBox_SelectionChanged">
@@ -76,8 +86,8 @@
                                     <Button Name="RunDiagnosticButton" Content="接続診断" Width="70" Height="30" Background="#4F545C" Click="RunDiagnosticButton_Click" ToolTip="繋がらない時の原因を調べます"/>
                                     <Button Name="ExportDiagnosticButton" Content="診断ZIP" Width="80" Height="30" Background="#4F545C" Click="ExportDiagnosticButton_Click" Margin="5,0,0,0"/>
                                 </StackPanel>
-                                <TextBlock Name="HostStatusIndicator" TextTrimming="CharacterEllipsis" FontSize="13" Text="🟡 サーバー: 確認中..." VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="Bold" Foreground="Yellow"/>
-                            </DockPanel>
+                                <TextBlock Name="HostStatusIndicator" Margin="8,3,0,3" TextTrimming="CharacterEllipsis" FontSize="13" Text="🟡 サーバー: 確認中..." VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="Bold" Foreground="Yellow"/>
+                            </WrapPanel>
                             <TextBlock Name="ConnectionModeHintText" TextWrapping="Wrap" Text="" Foreground="#B9BBBE" Margin="0,0,0,7"/>
 
                             <Border Background="#202225" CornerRadius="5" Padding="10" Margin="0,0,0,7">
@@ -90,6 +100,7 @@
                                 </DockPanel>
                                 <WrapPanel>
                                     <Button Name="ShowPackDetailsButton" Content="Mod一覧" Width="80" Height="35" Background="#4F545C" Margin="0,0,10,0" Click="ShowPackDetailsButton_Click"/>
+                                    <Button Content="MOD 取得先" Width="100" Height="35" Background="#286D67" Margin="0,0,10,0" Click="ClientSources_Click"/>
                                     <Button Name="ShowHistoryButton" Content="履歴" Width="60" Height="35" Background="#4F545C" Margin="0,0,10,0" Click="ShowHistoryButton_Click"/>
                                     <Button Name="VerifyPackButton" Content="検証のみ" Width="80" Height="35" Background="#4F545C" Margin="0,0,10,0" Click="VerifyPackButton_Click"/>
                                     <Button Name="RepairPackButton" Content="修復のみ" Width="80" Height="35" Background="#A65C0A" Margin="0,0,10,0" Click="RepairPackButton_Click"/>
@@ -152,7 +163,11 @@
                                 <RowDefinition Height="*"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
-                            <TextBlock Text="処理ログ:" FontWeight="Bold" Margin="0,0,0,7"/>
+                            <DockPanel Margin="0,0,0,7">
+                                <Button DockPanel.Dock="Right" Content="ログをコピー" Width="100" Height="26" Background="#454D5C" Click="CopyClientLog_Click"/>
+                                <TextBlock Text="同期ログ" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,15,0"/>
+                                <TextBlock Name="ReuseSummary" Foreground="#86DFCA" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
                             <TextBox Name="ResultTextBox" Grid.Row="1" MinHeight="30" TextWrapping="Wrap" VerticalContentAlignment="Top" IsReadOnly="True" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="13" Margin="0,0,0,8"/>
 
                             <StackPanel Grid.Row="2">
@@ -163,7 +178,15 @@
                     </Border>
 
                     <Border Grid.Row="2" Background="#2F3136" CornerRadius="8" Padding="10">
-                        <Grid>
+                       <Expander Name="ClientOptions" IsExpanded="False" Foreground="#D6E4F4">
+                        <Expander.Header>
+                            <WrapPanel VerticalAlignment="Center">
+                                <TextBlock Text="保存先・ダウンロード・起動設定" FontWeight="SemiBold" Margin="4,0,18,0"/>
+                                <TextBlock Foreground="#9EDACC" Text="{Binding ElementName=ParallelComboBox,Path=Text,StringFormat=並列 {0} 件}"/>
+                                <TextBlock Foreground="#BDC8D5" Text="  /  同じ MOD は再利用"/>
+                            </WrapPanel>
+                        </Expander.Header>
+                        <Grid Margin="0,12,0,0">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
@@ -176,7 +199,7 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="80"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="クライアント保存先:" VerticalAlignment="Center" FontWeight="Bold" Foreground="LightGreen"/>
+                                <TextBlock Text="パック保存先" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#BBDAD6"/>
                                 <TextBox Name="ClientFolderTextBox" Grid.Column="1" IsReadOnly="True" Height="30" Margin="0,0,10,0"/>
                                 <Button Name="ChangeClientFolderButton" Content="変更" Grid.Column="2" Height="30" Background="#4F545C" Click="ChangeClientFolderButton_Click"/>
                             </Grid>
@@ -190,21 +213,24 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
 
-                                <TextBlock Text="ダウンロード上限速度:" VerticalAlignment="Center" FontWeight="Bold" Foreground="LightGreen"/>
+                                <TextBlock Text="速度上限（0 で無制限）" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13" Foreground="#BBDAD6"/>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal">
                                     <TextBox Name="MaxKbpsTextBox" Width="80" Height="30" TextChanged="MaxKbpsTextBox_TextChanged" Margin="0,0,5,0"/>
                                     <TextBlock Text="KB/s" VerticalAlignment="Center" Foreground="#B9BBBE"/>
                                 </StackPanel>
 
-                                <TextBlock Text="並列ダウンロード数:" Grid.Column="2" VerticalAlignment="Center" FontWeight="Bold" Foreground="LightGreen" HorizontalAlignment="Right" Margin="0,0,10,0"/>
+                                <TextBlock Text="並列ダウンロード数" Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#BBDAD6" HorizontalAlignment="Right" Margin="0,0,10,0"/>
                                 <ComboBox Name="ParallelComboBox" Grid.Column="3" Width="60" Height="30" SelectionChanged="ParallelComboBox_SelectionChanged">
                                     <ComboBoxItem Content="1"/>
                                     <ComboBoxItem Content="2"/>
-                                    <ComboBoxItem Content="3" IsSelected="True"/>
+                                    <ComboBoxItem Content="3"/>
                                     <ComboBoxItem Content="4"/>
                                     <ComboBoxItem Content="5"/>
+                                    <ComboBoxItem Content="6"/>
+                                    <ComboBoxItem Content="7"/>
+                                    <ComboBoxItem Content="8"/>
                                 </ComboBox>
-                                <TextBlock Text="(※ 3推奨)" Grid.Column="4" VerticalAlignment="Center" Foreground="#B9BBBE" Margin="10,0,0,0"/>
+                                <TextBlock Text="既存パックの同一 MOD を再利用" TextWrapping="Wrap" FontSize="12" Grid.Column="4" VerticalAlignment="Center" Foreground="#B9BBBE" Margin="10,0,0,0"/>
                             </Grid>
 
                             <Grid Grid.Row="2" Margin="0,10,0,0">
@@ -212,7 +238,7 @@
                                     <ColumnDefinition Width="150"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="ローカル動作調整:" VerticalAlignment="Center" FontWeight="Bold" Foreground="LightGreen"/>
+                                <TextBlock Text="起動と同期" VerticalAlignment="Top" FontWeight="SemiBold" Foreground="#BBDAD6"/>
                                 <StackPanel Grid.Column="1" Orientation="Vertical">
                                     <StackPanel Orientation="Horizontal">
                                         <CheckBox Name="OverrideMemoryCheckBox" Content="ホストのメモリ指定を無視して自分で決める" Foreground="White" VerticalAlignment="Center" Margin="0,0,15,0" Checked="OverrideMemory_Changed" Unchecked="OverrideMemory_Changed"/>
@@ -229,6 +255,7 @@
                                 </StackPanel>
                             </Grid>
                         </Grid>
+                       </Expander>
                     </Border>
                 </Grid>
                 </Grid>
@@ -377,6 +404,7 @@
                                              Margin="0,0,0,12"/>
 
                                     <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Content="MOD 配布元" Width="96" Height="30" Background="#286D67" Margin="0,0,10,0" Click="HostSources_Click" ToolTip="公式配布元・作者・手動で必要なJARを確認します"/>
                                         <Button Name="HostShowPackDetailsButton" Content="内容確認" Width="90" Height="30" Background="#4F545C" Margin="0,0,10,0" Click="HostShowPackDetailsButton_Click"/>
                                         <Button Content="新規登録" Width="90" Height="30" Background="#3BA55D" Margin="0,0,10,0" Click="AddPack_Click"/>
                                         <Button Content="変更の更新" Width="90" Height="30" Background="#A65C0A" Margin="0,0,10,0" Click="UpdatePack_Click"/>
@@ -408,6 +436,17 @@
 
                                     <Border Background="#202225" CornerRadius="5" Padding="12" Margin="0,18,0,0">
                                         <StackPanel>
+                                            <Expander Header="CurseForge API 設定" Foreground="White" Margin="0,0,0,12">
+                                                <StackPanel Margin="0,8,0,0">
+                                                    <TextBlock Text="承認後にホストのみ登録してください。Windows のユーザーごとに暗号化して保存します。空欄で確認すると登録済みのキーをテストします。" FontSize="12" TextWrapping="Wrap" Foreground="#BFCBDD"/>
+                                                    <PasswordBox Name="CurseKey" MaxLength="512" Height="30" Padding="6,4" Margin="0,8,0,8" Background="#14171D" Foreground="White" BorderBrush="#536479"/>
+                                                    <WrapPanel Name="KeyActions">
+                                                        <Button Height="30" Width="110" Content="確認して保存" Click="CheckKey_Click" Background="#286D67"/>
+                                                        <Button Height="30" Margin="8,0,0,0" Width="124" Content="保存キーを削除" Click="RemoveKey_Click" Background="#4F545C"/>
+                                                    </WrapPanel>
+                                                    <TextBlock Name="KeyState" Foreground="#86DFCA" FontSize="12" TextWrapping="Wrap" Margin="0,7,0,0"/>
+                                                </StackPanel>
+                                            </Expander>
                                             <TextBlock Text="便利・軽量化・最適化MODの自動導入" FontWeight="Bold" Margin="0,0,0,4"/>
                                             <TextBlock Text="Distant Horizons は自動導入・パック同期から除外します。導入済みのファイルは残ります。"
                                                        TextWrapping="Wrap" Foreground="#FFD28C" FontSize="12" Margin="0,0,0,4"/>

@@ -11,7 +11,7 @@ namespace IKsCraftSyncLauncher.Services;
 internal sealed class CurseForgeDependencies(ModMetadataService metadata, string key)
 {
     internal static CurseForgeDependencies? Configured() =>
-        Environment.GetEnvironmentVariable("CURSEFORGE_API_KEY")?.Trim() is { Length: > 0 } key ? new(new(),key) : null;
+        ModDistribution.Key is { Length: > 0 } key ? new(new(),key) : null;
 
     private static string Normalize(string s) => s.ToLowerInvariant().Replace("-","").Replace("_","").Replace(" ","");
 
@@ -36,7 +36,7 @@ internal sealed class CurseForgeDependencies(ModMetadataService metadata, string
         var project = projects.Single();
         if (!int.TryParse(project.Text("id"),out int projectId) || ModExclusion.IsBlocked(project.Text("id")) ||
             ModExclusion.IsBlocked(project.Text("slug")) || ModExclusion.IsBlocked(project.Text("name")) ||
-            project.Field("allowModDistribution").ValueKind == JsonValueKind.False ||
+            project.Field("allowModDistribution").ValueKind != JsonValueKind.True ||
             project.Field("isAvailable").ValueKind != JsonValueKind.True) return Reject("自動配布が許可されたプロジェクトを確認できません。");
         result.Title = project.Text("name");
         var list = await metadata.CurseForgeDataAsync($"mods/{projectId}/files?gameVersion={Uri.EscapeDataString(mc)}&modLoaderType={type}",key,token);
@@ -49,7 +49,7 @@ internal sealed class CurseForgeDependencies(ModMetadataService metadata, string
         {
             string url = file.Text("downloadUrl"), name = file.Text("fileName");
             string digest = file.Field("hashes").Items().FirstOrDefault(h=>h.Text("algo")=="1").Text("value");
-            if (!ModHistoryStore.ValidLink(url,"edge.forgecdn.net","mediafilez.forgecdn.net","media.forgecdn.net") ||
+            if (!ModDistribution.CurseUrl(url) ||
                 !Regex.IsMatch(digest,@"\A[a-fA-F0-9]{40}\z") || name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
                 !name.EndsWith(".jar",StringComparison.OrdinalIgnoreCase) || ModExclusion.IsBlocked(name)) continue;
             await downloader.DownloadFileAsync(url,temp,token,progress,id);

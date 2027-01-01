@@ -244,6 +244,23 @@ static class ModTargetTests
                     string folder = root.CreateSubdirectory(mc + target).FullName;
                     var mods = await installer.ImportAsync(folder,mc,loader,["gravestone-mod","brandonscore","codechickenlib"],target:target);
                     var jars = ModHistoryScanner.Scan(folder).Jars;
+                    if(target==ModTarget.Client)
+                    {
+                        var manifest=await new ManifestBuilder().BuildManifestAsync(folder);
+                        await new ModDistribution(new ModMetadataService()).ResolveAsync(manifest,folder,null,default);
+                        Check(manifest.Files.All(f=>f.Origin?.Provider=="Modrinth"),"ModrinthとJARの実照合");
+                        var copy=root.CreateSubdirectory(mc+"-client");
+                        var receiver=new SyncClient();
+                        await receiver.SyncFilesAsync("http://localhost:1","test",manifest,copy.FullName,new Progress<SyncProgressInfo>(),default);
+                        Check(receiver.ReceivedBytes==manifest.Files.Sum(f=>f.Size),"ホストに依存せず公式から直接同期");
+                        Console.WriteLine($"{mc} 公式から直接同期 {receiver.ReceivedBytes} bytes");
+                        File.WriteAllText(Path.Combine(copy.FullName,"manifest_local.json"),JsonSerializer.Serialize(manifest));
+                        var reused=new SyncClient {ReuseInstalled=true};
+                        await reused.SyncFilesAsync("http://localhost:1","test",manifest,root.CreateSubdirectory(mc+"-reuse").FullName,
+                            new Progress<SyncProgressInfo>(),default);
+                        Check(reused.ReceivedBytes==0 && reused.ReusedJars==3 && reused.ReusedBytes==receiver.ReceivedBytes,"同一JARの再取得を回避");
+                        Console.WriteLine($"{mc} 再利用 {reused.ReusedJars} 件 / 受信 {reused.ReceivedBytes} bytes");
+                    }
                     Check(jars.Select(j=>j.File.Id).ToHashSet().SetEquals(["gravestone","codechickenlib","brandonscore"])
                         && jars.Single(j=>j.File.Id=="gravestone").Info.Categories.Contains("便利系") && mods.Count(m=>m.Changed)==3,
                         mc + target + string.Join(" / ",mods.Select(m=>m.ModName + " " + m.Message)));
@@ -251,8 +268,8 @@ static class ModTargetTests
                 using var mirrorHttp = new HttpClient(new MirrorHandler());
                 var fallback = new BasicModImportService(new ModrinthService(mirrorHttp));
                 var mirror = await fallback.ImportAsync(root.CreateSubdirectory(mc+"-fallback").FullName,mc,loader,["brandonscore"]);
-                Check(mirror.Count==2 && mirror.All(x=>x.Changed) && mirror.Any(x=>x.Source=="maven.covers1624.net") &&
-                    mirror.Any(x=>x.Source=="edge.forgecdn.net"), "CurseForge と作者の Maven を使った実導入 " + string.Join(" / ",mirror.Select(x=>x.Message)));
+                Check(mirror.Count==2 && mirror.All(x=>x.Changed && x.Source=="maven.covers1624.net"),
+                    "作者の Maven を使った実導入 " + string.Join(" / ",mirror.Select(x=>x.Message)));
             }
             string forge = root.CreateSubdirectory("Forge").FullName;
             var palladium = await installer.ImportAsync(forge,"1.20.1","Forge",["mpalladium"],target:ModTarget.Client);
@@ -261,6 +278,13 @@ static class ModTargetTests
                 "Palladium 1.1.6.2 と ToadLib 1.3.5 の組み合わせ");
             var extra = await installer.ImportAsync(forge, "1.20.1", "Forge",
                 ["mobtimizations", "All The Leaks", "GPU Memory Leak Fix", "neat"], loaderVersion: "47.4.10");
+            if (string.IsNullOrEmpty(ModDistribution.Key))
+            {
+                Check(extra.Any(x=>x.ModName=="neat" && x.Changed) && extra.Where(x=>x.ModName!="neat").All(
+                    x=>x.Source=="" && x.Message.Contains("手動")),"許可確認前の固定URL取得を禁止");
+            }
+            else
+            {
             Check(extra.Any(r => r.Changed && r.FileName == "mobtimizations-forge-1.20.1-1.0.1.jar") &&
                 extra.Any(r => r.Changed && r.FileName.StartsWith("coroutil-")) &&
                 extra.All(r => r.Changed || r.Status == BasicModImportStatus.AlreadyInstalled),
@@ -268,6 +292,7 @@ static class ModTargetTests
             var scanned = ModHistoryScanner.Scan(forge);
             Check(scanned.Jars.Single(j => j.File.Id == "gpumemleakfix").File.Side == ModSide.ClientOnly &&
                 scanned.Jars.Single(j => j.File.Id == "alltheleaks").File.Side == ModSide.Both, "リーク修正の対応先照合");
+            }
             foreach (var target in new[] { ModTarget.Server, ModTarget.Client })
             {
                 string folder = root.CreateSubdirectory(target.ToString()).FullName;

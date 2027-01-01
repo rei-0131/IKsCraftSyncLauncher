@@ -127,6 +127,7 @@ public sealed class BuildAnalyzer
         var scan = new ScannedPack(r.Name);
         var fromServer = new HashSet<string>();
         var serverIds = new HashSet<string>();
+        string? apiKey = online ? ModDistribution.Key : null;
         bool firstImport = r.Existing != "" && !options.Recipes.Any(p=>p.Id == r.Id &&
             p.Existing.Equals(r.Existing,StringComparison.OrdinalIgnoreCase));
         if (firstImport) r.ImportedCommonIds.Clear();
@@ -138,7 +139,7 @@ public sealed class BuildAnalyzer
                 token.ThrowIfCancellationRequested();
                 if (Path.GetDirectoryName(path) != dir && !LegacyVersions.Contains(Path.GetFileName(Path.GetDirectoryName(path)))) continue;
                 int index = scan.Count;
-                ModHistoryScanner.ReadJar(path, scan, online && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CURSEFORGE_API_KEY")), r.Loader);
+                ModHistoryScanner.ReadJar(path, scan, !string.IsNullOrEmpty(apiKey), r.Loader);
                 var jar = scan.Jars[index];
                 if (root == r.Existing)
                     foreach (var parsed in scan.Jars.Skip(index)) serverIds.Add(parsed.File.Id);
@@ -151,7 +152,7 @@ public sealed class BuildAnalyzer
             .Select(j=>j.File.Id).Where(serverIds.Contains));
         log($"JAR {paths.Count} 件を照合中");
         if (online)
-            foreach (var warning in await new ModMetadataService().EnrichAsync([scan], Environment.GetEnvironmentVariable("CURSEFORGE_API_KEY"), token)) log(warning);
+            foreach (var warning in await new ModMetadataService().EnrichAsync([scan], apiKey, token)) log(warning);
         var rows = new List<BuildMod>();
         foreach (var group in scan.Jars.GroupBy(j => j.File.Hash))
         {

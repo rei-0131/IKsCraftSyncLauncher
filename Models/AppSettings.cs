@@ -63,7 +63,7 @@ namespace IKsCraftSyncLauncher.Models
         public string PendingChangelog { get; set; } = string.Empty;
 
         public int MaxDownloadSpeedKbps { get; set; } = 0;
-        public int MaxParallelDownloads { get; set; } = 3;
+        public int MaxParallelDownloads { get; set; } = 6;
 
         public bool OverrideHostMemory { get; set; } = false;
         public int ClientAllocatedMemoryGb { get; set; } = 4;
@@ -218,8 +218,16 @@ namespace IKsCraftSyncLauncher.Models
 
     public class FileEntry
     {
+        public ModOrigin? Origin { get; set; }
         public string Path { get; set; } = string.Empty;
         public string Hash { get; set; } = string.Empty;
         public long Size { get; set; }
+    }
+
+    public sealed record ModOrigin(string Url, string Page, string Author, string Note)
+    {
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string Provider => string.IsNullOrEmpty(Url) ? "手動" :
+            Url.StartsWith("https://cdn.modrinth.com/",StringComparison.OrdinalIgnoreCase) ? "Modrinth" : "CurseForge";
     }
 }

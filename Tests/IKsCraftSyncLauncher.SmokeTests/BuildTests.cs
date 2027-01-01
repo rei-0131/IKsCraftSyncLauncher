@@ -47,6 +47,26 @@ static class BuildTests
                 Assert(failure.FindName("Details") is System.Windows.Controls.TextBox { IsReadOnly:true } box &&
                     box.Text.Contains("起動失敗") && box.Text.Contains("latest.log") && view.FindName("LastFailure") != null,"コピー可能なログと再表示");
                 failure.Close();
+                var sources=new DistributionWindow("Test",[new(){Path="mods/example.jar",Size=14}]);
+                Assert(sources.Rows.Items.Count==1 && sources.Import.Visibility==System.Windows.Visibility.Collapsed,"配布元一覧の表示");
+                if(Environment.GetEnvironmentVariable("CRAFTSYNC_SOURCES_PREVIEW") is string previewPath)
+                {
+                    var win=new DistributionWindow("テストパック",[
+                        new(){Path="mods/gravestone-forge-1.20.1-1.0.35.jar",Size=328456,Origin=new("https://cdn.modrinth.com/data/demo.jar","","","公開版とSHA-512が一致")},
+                        new(){Path="mods/ExampleLib-1.0.jar",Size=2340286,Hash=new string('a',64),Origin=new("","https://www.curseforge.com/minecraft/mc-mods/example","Example","自動配布の許可を確認できません。")}],host:true);
+                    var panel=(System.Windows.FrameworkElement)win.Content;
+                    panel.Measure(new(920,535)); panel.Arrange(new(0,0,920,535));panel.UpdateLayout();
+                    panel.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    panel.UpdateLayout();
+                    var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(920,535,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+                    bitmap.Render(panel);
+                    var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                    using var output=File.Create(previewPath);
+                    encoder.Save(output);
+                    win.Close();
+                }
+                sources.Close();
                 view.Shutdown();
                 result.SetResult();
             }
@@ -234,9 +254,9 @@ static class BuildTests
         var both = text + "\n" + text.Replace("irons_lib","codechickenlib") + "\n" + text;
         Assert(PackBuilder.MissingDependencies(both).Count==2 && PackBuilder.MissingDependency(text.Replace("[MISSING]","0.1"))==null,"複数の不足と版違いの判別");
         var failure = BuildDiagnostics.Create("構築","Forge",new InvalidDataException("起動失敗", new IOException(both)),
-            "Authorization: Bearer secret1\n--accessToken, secret2, --username USERNAME1\nx-api-key: secret3\nrcon.password=secret4\nC:\\Users\\USERNAME2\\Downloads");
+            "Authorization: Bearer secret1\n--accessToken, secret2, --username USERNAME1 --uuid A123 --xuid 123 --clientId ABC\nx-api-key: secret3\nrcon.password=secret4\nC:\\Users\\USERNAME2\\Downloads");
         Assert(failure.Cause.Contains("codechickenlib") && failure.Log.Contains("irons_spellbooks") &&
-            !failure.Report.Contains("secret") && !failure.Report.Contains("USERNAME"),"原因の抽出と認証情報の非表示");
+            !failure.Report.Contains("secret") && failure.Report.Contains("USERNAME1 --uuid A123 --xuid 123 --clientId ABC") && failure.Report.Contains("USERNAME2"),"原因の抽出と認証情報の非表示");
         Assert(BuildDiagnostics.Create("確認","",new Exception("java.lang.OutOfMemoryError"),"").Cause.Contains("メモリ"),"メモリ不足");
         Assert(BuildDiagnostics.Create("確認","",new Exception("invalid dist DEDICATED_SERVER"),"").Cause.Contains("クライアント専用"),"誤配置");
         Assert(BuildInstaller.Alias("codechickenlib")=="2gq0ALnz" && BuildInstaller.Alias("brandonscore")=="iFDWVIFV","前提の別名");

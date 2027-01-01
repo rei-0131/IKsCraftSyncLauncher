@@ -202,7 +202,7 @@ namespace IKsCraftSyncLauncher.Services
                 {
                     if (canLookup && CurseForge != null) return await LookupAsync();
                     result.Status = BasicModImportStatus.NotFound;
-                    result.Message = canLookup ? "Modrinthと登録済み配布元に該当なし。CurseForgeの追加検索には CURSEFORGE_API_KEY が必要です。"
+                    result.Message = canLookup ? "Modrinthと登録済み配布元に該当なし。追加検索にはホストの「CurseForge API 設定」でキーを登録してください。"
                         : "Modrinthで見つかりませんでした。登録したMod名を確認してください。";
                     return result;
                 }
@@ -264,7 +264,7 @@ namespace IKsCraftSyncLauncher.Services
                     return Skip(reason);
                 if (alternate != null && (alternate.ReleaseId != best.VersionId ||
                     !alternate.Hash.Equals(best.File.Sha512,StringComparison.OrdinalIgnoreCase))) alternate = null;
-                if (!ModHistoryStore.ValidLink(best.File.Url, pinned != null || best.File.Url == alternate?.CurseForge ? "edge.forgecdn.net" : "cdn.modrinth.com")
+                if (best.File.Url != alternate?.Maven && !ModHistoryStore.ValidLink(best.File.Url, pinned != null ? "www.curseforge.com" : "cdn.modrinth.com")
                     || best.File.Sha512.Length != 128)
                     return Skip("配布URLまたはSHA-512を確認できません。");
                 string fileName = Path.GetFileName(best.File.FileName);
@@ -295,7 +295,14 @@ namespace IKsCraftSyncLauncher.Services
                 bool exists = File.Exists(targetPath);
                 if (!exists)
                 {
-                    string[] urls = alternate == null ? [best.File.Url] : [best.File.Url,alternate.CurseForge,alternate.Maven];
+                    string urlToFetch=best.File.Url;
+                    if (pinned != null)
+                    {
+                        var approved=await ModDistribution.PinnedUrlAsync(pinned.ProjectId[3..],best.VersionId,cancellationToken);
+                        if (approved==null) return Skip("CurseForge の自動配布を確認できません。公式ページから手動で導入してください。 " + best.File.Url);
+                        urlToFetch=approved;
+                    }
+                    string[] urls = alternate == null ? [urlToFetch] : [urlToFetch,alternate.Maven];
                     var errors = new List<string>();
                     foreach (var url in urls.Distinct())
                     {

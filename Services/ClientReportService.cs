@@ -14,7 +14,7 @@ namespace IKsCraftSyncLauncher.Services
 {
     public sealed class ClientReportService
     {
-        private static readonly HttpClient HttpClient = new()
+        private static readonly HttpClient HttpClient = new(new HttpClientHandler { AllowAutoRedirect=false })
         {
             Timeout = TimeSpan.FromSeconds(15)
         };
@@ -35,6 +35,8 @@ namespace IKsCraftSyncLauncher.Services
                 ? "crashreport"
                 : "clienterror";
             string requestUrl = $"{hostUrl.TrimEnd('/')}/{endpoint}";
+            payload.Log = BuildDiagnostics.Mask(payload.Log);
+            payload.Summary = BuildDiagnostics.Mask(payload.Summary);
             string json = JsonSerializer.Serialize(payload);
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
             using var request = new HttpRequestMessage(HttpMethod.Post, requestUrl)

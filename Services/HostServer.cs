@@ -84,6 +84,7 @@ namespace IKsCraftSyncLauncher.Services
 
     public class HostServer : IDisposable, IAsyncDisposable
     {
+        internal ModDistribution Distribution { get; init; } = new(new ModMetadataService());
         private HttpListener? _listener;
         private volatile bool _isRunning;
         private readonly object _lifecycleLock = new();
@@ -201,7 +202,8 @@ namespace IKsCraftSyncLauncher.Services
                             : pack.InitialSyncOnlyPatterns);
                 manifest.Files = PackSyncPolicy.GetManagedFiles(manifest).ToList();
                 SyncClient.ValidateManifest(manifest);
-                manifest.Files.RemoveAll(file => ModExclusion.Excluded(file.Path, Path.Combine(pack.FolderPath, file.Path)));
+                manifest.Files.RemoveAll(file => ModExclusion.IsModJar(file.Path) &&
+                    ModExclusion.Excluded(file.Path, SyncClient.GetSafePath(pack.FolderPath,file.Path)));
                 return manifest;
             }
             catch
@@ -663,7 +665,10 @@ namespace IKsCraftSyncLauncher.Services
 
                     var content = await ResolvePackContentAsync(pack);
                     if (content != null)
+                    {
+                        await Distribution.ResolveAsync(content.Manifest,pack.FolderPath,ModDistribution.Key,CancellationToken.None);
                         await SendJsonResponseAsync(res, JsonSerializer.Serialize(content.Manifest));
+                    }
                     else
                         res.StatusCode = 404;
                 }
@@ -698,6 +703,7 @@ namespace IKsCraftSyncLauncher.Services
                         res.StatusCode = 404;
                         return;
                     }
+                    if (ModDistribution.Jar(fileEntry.Path)) { res.StatusCode=403; return; }
                     fileName = normalizedFileName;
                     string fullPath = ResolvePackFilePath(packContent, fileEntry);
 
@@ -934,7 +940,7 @@ namespace IKsCraftSyncLauncher.Services
             string clientIp,
             AppSettings settings)
         {
-            if (req.ContentLength64 > 64 * 1024)
+            if (req.ContentLength64 < 0 || req.ContentLength64 > 64 * 1024)
             {
                 res.StatusCode = 413;
                 return;
@@ -976,7 +982,7 @@ namespace IKsCraftSyncLauncher.Services
             string clientIp,
             AppSettings settings)
         {
-            if (req.ContentLength64 > 256 * 1024)
+            if (req.ContentLength64 < 0 || req.ContentLength64 > 256 * 1024)
             {
                 res.StatusCode = 413;
                 return;
@@ -1025,7 +1031,7 @@ namespace IKsCraftSyncLauncher.Services
             AppSettings settings)
         {
             const long maximumReportBytes = 2L * 1024 * 1024;
-            if (req.ContentLength64 > maximumReportBytes)
+            if (req.ContentLength64 < 0 || req.ContentLength64 > maximumReportBytes)
             {
                 res.StatusCode = 413;
                 return;
@@ -1112,7 +1118,7 @@ namespace IKsCraftSyncLauncher.Services
             HttpListenerResponse res,
             AppSettings settings)
         {
-            if (req.ContentLength64 > 16L * 1024 * 1024)
+            if (req.ContentLength64 < 0 || req.ContentLength64 > 16L * 1024 * 1024)
             {
                 res.StatusCode = 413;
                 return;
@@ -1201,7 +1207,7 @@ namespace IKsCraftSyncLauncher.Services
             AppSettings settings,
             string clientIp)
         {
-            if (req.ContentLength64 > 4L * 1024 * 1024)
+            if (req.ContentLength64 < 0 || req.ContentLength64 > 4L * 1024 * 1024)
             {
                 res.StatusCode = 413;
                 return;
@@ -1259,6 +1265,7 @@ namespace IKsCraftSyncLauncher.Services
                     res.StatusCode = 400;
                     return;
                 }
+                if (ModDistribution.Jar(fileEntry.Path)) { res.StatusCode=403; return; }
                 string fullPath = ResolvePackFilePath(packContent, fileEntry);
                 if (File.Exists(fullPath))
                 {

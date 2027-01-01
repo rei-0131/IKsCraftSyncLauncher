@@ -134,6 +134,7 @@ public static class BuildRuntime
         var start = new ProcessStartInfo(java) { WorkingDirectory = work, UseShellExecute = false, CreateNoWindow = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        start.Environment.Remove("CURSEFORGE_API_KEY");
         foreach (string arg in Arguments(work,draft.Recipe)) start.ArgumentList.Add(arg);
         start.ArgumentList.Add("nogui");
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

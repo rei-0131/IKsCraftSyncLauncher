@@ -42,7 +42,7 @@ namespace IKsCraftSyncLauncher.Services
 
         private static HttpClient CreateHttpClient()
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect=false }) { Timeout = TimeSpan.FromSeconds(60) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd($"IKsCraftSyncLauncher/{AppUpdater.CurrentAppVersion}");
             return client;
         }

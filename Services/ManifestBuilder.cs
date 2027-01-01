@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.IO;
@@ -73,7 +73,7 @@ namespace IKsCraftSyncLauncher.Services
             {
                 string target = Path.Combine(rootFolderPath, folder);
                 if (!Directory.Exists(target)) continue;
-                paths.AddRange(Directory.EnumerateFiles(target, "*", SearchOption.AllDirectories)
+                paths.AddRange(BuildFiles.Files(target)
                     .Where(path => !path.EndsWith("pack_config.json") && !path.EndsWith("manifest_host.json")));
             }
             foreach (string name in PackSyncPolicy.RootInitialSettingFiles.Prepend("servers.dat"))
@@ -87,6 +87,7 @@ namespace IKsCraftSyncLauncher.Services
             int processed = 0;
             foreach (string path in paths)
             {
+                if(PackSyncPolicy.PrivateFile(Path.GetRelativePath(rootFolderPath,path))) { processed++; continue; }
                 var entry = await CreateFileEntryAsync(path, rootFolderPath, cache);
                 if (!ModExclusion.Excluded(entry.Path, path)) manifest.Files.Add(entry);
                 Progress?.Report(SyncProgressInfo.Files(phase, ++processed, paths.Count, entry.Path));

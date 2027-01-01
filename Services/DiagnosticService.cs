@@ -102,7 +102,7 @@ namespace IKsCraftSyncLauncher.Services
             {
                 settings.LastHostUrl,
                 settings.ConnectionMode,
-                settings.ClientInstancesFolder,
+                ClientInstancesFolder = BuildDiagnostics.Mask(settings.ClientInstancesFolder),
                 SharedPacks = settings.SharedPacks.Select(p => new { p.Name, p.MinecraftVersion, p.LoaderType, p.LoaderVersion, p.PackVersion, p.IsSharing }),
                 settings.MaxDownloadSpeedKbps,
                 settings.MaxParallelDownloads,
@@ -130,7 +130,7 @@ namespace IKsCraftSyncLauncher.Services
                     };
                     for (int i = 0; i < entries.Length; i++)
                     {
-                        await WriteTextEntryAsync(archive, entries[i].Name, entries[i].Text);
+                        await WriteTextEntryAsync(archive, entries[i].Name, BuildDiagnostics.Mask(entries[i].Text));
                         Progress?.Report(SyncProgressInfo.Files("診断ZIPを作成中", i + 1, entries.Length, entries[i].Name));
                     }
                 }

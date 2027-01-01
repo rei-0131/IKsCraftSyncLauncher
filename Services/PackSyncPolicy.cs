@@ -59,9 +59,20 @@ namespace IKsCraftSyncLauncher.Services
         public static bool IsManagedPath(string relativePath, ModpackManifest manifest)
         {
             string normalized = NormalizePath(relativePath).TrimStart('/');
+            if (PrivateFile(normalized)) return false;
             return IsAlwaysManagedPath(normalized) ||
                    normalized.StartsWith("config/", StringComparison.OrdinalIgnoreCase) ||
                    RootInitialSettingFiles.Contains(normalized, StringComparer.OrdinalIgnoreCase);
+        }
+
+        internal static bool PrivateFile(string relative)
+        {
+            var path=NormalizePath(relative).ToLowerInvariant();
+            string name=path[(path.LastIndexOf('/')+1)..];
+            return name is ".env" or "credentials.json" or "secrets.json" or "launcher_accounts.json" or
+                "accounts.json" or "id_rsa" or "id_ed25519" or "curseforge.bin" or "server.properties" ||
+                name.StartsWith(".env.") || path.Contains("/secrets/") || path.Contains("/.git/") ||
+                System.IO.Path.GetExtension(name) is ".key" or ".pem" or ".pfx" or ".p12" or ".jks";
         }
 
         public static bool IsAlwaysManagedPath(string relativePath)

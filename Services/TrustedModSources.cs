@@ -18,9 +18,8 @@ internal static class TrustedModSources
         string Artifact => Id == Chicken ? "CodeChickenLib" : "BrandonsCore";
         string Group => Id == Chicken ? "io/codechicken" : "com/brandon3055/brandonscore";
         string Name => $"{Artifact}-{Mc}-{Version}{(Mc == "1.20.1" ? "-universal" : "")}.jar";
-        public string CurseForge => $"https://edge.forgecdn.net/files/{FileId / 1000}/{FileId % 1000}/{Name}";
         public string Maven => $"https://maven.covers1624.net/{Group}/{Artifact}/{Mc}-{Version}/{Name}";
-        public ModVersion ToVersion() => new(ReleaseId,Version,"release",default,0,new(Name,CurseForge,0,Hash))
+        public ModVersion ToVersion() => new(ReleaseId,Version,"release",default,0,new(Name,Maven,0,Hash))
         {
             Side = ModSide.Both,
             Required = Id == Brandon ? [new(Chicken,"")] : []

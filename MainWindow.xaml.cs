@@ -199,6 +199,7 @@ namespace IKsCraftSyncLauncher
             _settings.RecentPacks ??= new List<string>();
             _settings.BasicModInstallations ??= new List<BasicModEntry>();
             ModSidePolicy.ApplyDefaults(_settings);
+            KeyState.Text=ApiKeyState();
             PackBuilderView.Configure(_settings, _settingsService, RefreshSharedPacksList,
                 message => ShowTrayNotification("パック構成の変更", message));
             RefreshBasicModList();
@@ -400,7 +401,7 @@ namespace IKsCraftSyncLauncher
                 _settings.MaxParallelDownloads,
                 _settings.ClientId,
                 _settings.ClientDisplayName,
-                pauseController: pauseController);
+                pauseController: pauseController) { ReuseInstalled=true };
         }
 
         private string GetSelectedConnectionMode()
@@ -2407,6 +2408,83 @@ namespace IKsCraftSyncLauncher
             }
         }
 
+        private static string ApiKeyState() => CurseForgeAccess.Local.HasFile ? "保存済み" :
+            string.IsNullOrEmpty(ModDistribution.Key) ? "未登録。Modrinth と手動導入を利用できます。" : "環境変数のキーを使用中";
+
+        private async void CheckKey_Click(object sender,RoutedEventArgs e)
+        {
+            string input=CurseKey.Password.Trim();
+            CurseKey.Clear();
+            string? key=input.Length==0 ? ModDistribution.Key : input;
+            if(string.IsNullOrEmpty(key)) { KeyState.Text="キーを入力してください。"; return; }
+            KeyActions.IsEnabled=CurseKey.IsEnabled=false;
+            KeyState.Text="CurseForge API で確認中…";
+            try
+            {
+                bool valid=await CurseForgeAccess.Local.VerifyAsync(new ModMetadataService(),key,input.Length>0,default);
+                KeyState.Text=valid ? "認証成功  "+ApiKeyState() : "キーの形式または応答が不正です。保存していません。";
+            }
+            catch(System.Net.Http.HttpRequestException ex)
+            {
+                KeyState.Text=$"認証を確認できません。{ex.StatusCode}  保存していません。";
+            }
+            catch(Exception) { KeyState.Text="接続または保存に失敗しました。通信状態と書き込み権限を確認してください。"; }
+            finally { KeyActions.IsEnabled=CurseKey.IsEnabled=true; }
+        }
+
+        private void RemoveKey_Click(object sender,RoutedEventArgs e)
+        {
+            if(!CurseForgeAccess.Local.HasFile) {KeyState.Text=ApiKeyState(); return;}
+            if(System.Windows.MessageBox.Show("このユーザーがアプリに保存したキーを削除しますか？","CurseForge",MessageBoxButton.YesNo,
+                MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+            try { CurseForgeAccess.Local.Remove(); CurseKey.Clear(); KeyState.Text=ApiKeyState(); }
+            catch(Exception) { KeyState.Text="保存キーを削除できませんでした。"; }
+        }
+
+        private void CopyClientLog_Click(object sender,RoutedEventArgs e)
+        {
+            if(ResultTextBox.Text.Length==0) return;
+            if(BuildFailureWindow.Copy(BuildDiagnostics.Mask(ResultTextBox.Text))) ReuseSummary.Text="ログをコピーしました";
+            else ReuseSummary.Text="クリップボードが使用中です";
+        }
+
+        private async void HostSources_Click(object sender,RoutedEventArgs e)
+        {
+            if(SharedPacksListBox.SelectedItem is not SharedPack pack)
+            {
+                System.Windows.MessageBox.Show("確認する共有パックを選択してください。");
+                return;
+            }
+            SetBusy("配布元とファイルの一致を確認中…");
+            BusyOverlay.Visibility=Visibility.Visible;
+            try
+            {
+                var manifest=await Task.Run(async ()=>
+                {
+                    var m=await new ManifestBuilder().BuildManifestAsync(pack.FolderPath,true,pack.InitialSyncOnlyPatterns);
+                    await new ModDistribution(new ModMetadataService()).ResolveAsync(m,pack.FolderPath,ModDistribution.Key,default);
+                    return m;
+                });
+                new DistributionWindow(pack.Name,manifest.Files,host:true){Owner=this}.ShowDialog();
+            }
+            catch(Exception ex) { ShowDetailedErrorWindow("配布元","配布元を確認できません。",ex,false); }
+            finally { BusyOverlay.Visibility=Visibility.Collapsed; }
+        }
+
+        private async void ClientSources_Click(object sender,RoutedEventArgs e)
+        {
+            if(GetSelectedPackName() is not string pack) { System.Windows.MessageBox.Show("パックを選択してください。"); return; }
+            SetBusy("MOD の取得先を確認中…");
+            BusyOverlay.Visibility=Visibility.Visible;
+            try
+            {
+                var m=await CreateSyncClient().GetManifestAsync(HostUrlTextBox.Text,pack,true);
+                new DistributionWindow(pack,m!.Files){Owner=this}.ShowDialog();
+            }
+            catch(Exception ex) { ShowDetailedErrorWindow("MOD 取得先","取得先を確認できません。",ex,false); }
+            finally { BusyOverlay.Visibility=Visibility.Collapsed; }
+        }
+
         private async void ShowPackDetailsButton_Click(object sender, RoutedEventArgs e)
         {
             if (PacksComboBox.SelectedItem == null) return;
@@ -2882,9 +2960,12 @@ namespace IKsCraftSyncLauncher
                 PauseSyncButton.Visibility = Visibility.Visible;
                 client = CreateSyncClient(_syncPauseController);
                 _activeSyncClient = client;
-                await Task.Run(async () =>
+                ReuseSummary.Text="";
+                while(true)
                 {
-                    await client.SyncFilesAsync(
+                    try
+                    {
+                        await Task.Run(()=>client.SyncFilesAsync(
                         hostUrl,
                         selectedPack,
                         hostManifest,
@@ -2893,8 +2974,21 @@ namespace IKsCraftSyncLauncher
                         operationToken,
                         targetFilePathList,
                         verifyExistingFilesByHash: _settings.ForceStrictHashCheck && targetFilePathList == null,
-                        deferCompletion: true);
-                }, operationToken);
+                        deferCompletion: true), operationToken);
+                        break;
+                    }
+                    catch(ManualModsRequired missing)
+                    {
+                        await client.ReportSyncStateAsync(hostUrl,selectedPack,"確認待ち",missing.Message);
+                        if(historyAction=="自動同期")
+                            ResultTextBox.AppendText($"[自動同期] {selectedPack} は {missing.Files.Count} 件の手動確認が必要です。MOD 取得先を開いてください。\n");
+                        else if(new DistributionWindow(selectedPack,missing.Files,missing.Root){Owner=this}.ShowDialog()==true) continue;
+                        DisplayProgress(SyncProgressInfo.Stage("手動導入を保留しました。次回の同期で続けられます。"),true);
+                        await client.ReportSyncStateAsync(hostUrl,selectedPack,"キャンセル","手動導入を保留");
+                        return;
+                    }
+                }
+                ReuseSummary.Text=$"受信 {FormatBytes(client.ReceivedBytes)}  /  再利用 {client.ReusedJars} 件（{FormatBytes(client.ReusedBytes)}）";
 
                 _syncPauseController.Resume();
                 PauseSyncButton.Visibility = Visibility.Collapsed;

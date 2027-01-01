@@ -26,7 +26,7 @@ namespace IKsCraftSyncLauncher.Services
                 .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
                 .InformationalVersion
                 .Split('+')[0]
-            ?? "4.2.4";
+            ?? "4.3.1";
         private const long MaximumUpdateBytes = 1024L * 1024 * 1024;
         private static readonly HttpClient _httpClient = new HttpClient();
         private readonly string _clientId;

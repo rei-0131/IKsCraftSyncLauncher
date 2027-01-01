@@ -247,6 +247,7 @@ namespace IKsCraftSyncLauncher.Services
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            startInfo.Environment.Remove("CURSEFORGE_API_KEY");
             using var process = new Process { StartInfo = startInfo };
             if (!process.Start()) throw new Exception("Javaが見つかりませんでした。");
 

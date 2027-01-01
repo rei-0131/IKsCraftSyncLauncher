@@ -15,12 +15,16 @@ public sealed class ModMetadataService(HttpClient? http = null)
         Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 32 * 1024 * 1024
     };
 
-    private async Task<JsonElement> Request(string url, object? body, CancellationToken token, string? key = null)
+    internal async Task<JsonElement> Request(string url, object? body, CancellationToken token, string? key = null)
     {
         using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, url);
         if (body != null) request.Content = JsonContent.Create(body);
         request.Headers.UserAgent.ParseAdd($"IKsCraftSyncLauncher/{AppUpdater.CurrentAppVersion}");
-        if (key != null) request.Headers.Add("x-api-key", key);
+        if (key != null)
+        {
+            if(!ModHistoryStore.ValidLink(url,"api.curseforge.com")) throw new InvalidOperationException("APIキーの送信先が不正です。");
+            request.Headers.Add("x-api-key", key);
+        }
         using var response = await (http ?? DefaultClient).SendAsync(request, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<JsonElement>(token);

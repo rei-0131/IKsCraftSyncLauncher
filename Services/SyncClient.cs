@@ -14,9 +14,15 @@ using System.Threading.Tasks;
 
 namespace IKsCraftSyncLauncher.Services
 {
-    public class SyncClient
+    public partial class SyncClient
     {
-        private static readonly HttpClient SharedHttpClient = new();
+        private static readonly HttpClient SharedHttpClient = new(new SocketsHttpHandler { AllowAutoRedirect=false, MaxConnectionsPerServer=12 })
+            { MaxResponseContentBufferSize=48L*1024*1024 };
+        private static readonly HttpClient DeliveryClient = new(new SocketsHttpHandler { AllowAutoRedirect=false, UseCookies=false, MaxConnectionsPerServer=8 });
+        internal HttpClient OfficialClient { get; init; } = DeliveryClient;
+        internal bool ReuseInstalled { get; init; }
+        public int ReusedJars { get; private set; }
+        public long ReusedBytes { get; private set; }
         private readonly HttpClient _httpClient;
         private readonly int _maxKbps;
         private readonly int _maxParallel;
@@ -54,7 +60,7 @@ namespace IKsCraftSyncLauncher.Services
         {
             _httpClient = SharedHttpClient;
             _maxKbps = maxKbps;
-            _maxParallel = maxParallel > 0 ? maxParallel : 3;
+            _maxParallel = Math.Clamp(maxParallel,1,8);
             _clientId = clientId;
             _clientName = clientName;
             _pauseController = pauseController;
@@ -220,6 +226,8 @@ namespace IKsCraftSyncLauncher.Services
             bool deferCompletion = false)
         {
             ValidateManifest(hostManifest);
+            ReusedJars=0;
+            ReusedBytes=0;
             CurrentSyncSessionId = Guid.NewGuid().ToString("N");
             _completedSyncFiles = _appliedFiles = 0;
             _lastRemoteProgressTick = 0;
@@ -254,11 +262,14 @@ namespace IKsCraftSyncLauncher.Services
                 return;
             }
 
-            string stagingRoot = Path.Combine(localRootPath, ".craftsync-staging");
+            string stagingRoot = GetSafePath(localRootPath, ".craftsync-staging");
             Directory.CreateDirectory(stagingRoot);
             var syncFiles = new List<FileEntry>();
             var filesToDownload = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var preverifiedStagingFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var manual = new List<FileEntry>();
+            var reusable = ReuseInstalled && targetFiles.Any(f=>ModDistribution.Jar(f.Path))
+                ? InstalledJars(localRootPath,cancellationToken) : new Dictionary<string,string>();
 
             int checkedFiles = 0;
             progress.Report(SyncProgressInfo.Files("同期対象を確認中", 0, targetFiles.Count));
@@ -266,7 +277,8 @@ namespace IKsCraftSyncLauncher.Services
             {
                 await WaitIfPausedAsync(cancellationToken);
                 string localFilePath = GetSafePath(localRootPath, fileInfo.Path);
-                bool needsSync = hasExplicitTargets || await NeedsLocalSyncAsync(fileInfo, localFilePath, verifyExistingFilesByHash, cancellationToken);
+                bool jar=ModDistribution.Jar(fileInfo.Path);
+                bool needsSync = hasExplicitTargets && !jar || await NeedsLocalSyncAsync(fileInfo, localFilePath, jar || verifyExistingFilesByHash, cancellationToken);
                 if (!needsSync)
                 {
                     progress.Report(SyncProgressInfo.Files("同期対象を確認中", ++checkedFiles, targetFiles.Count, fileInfo.Path));
@@ -298,6 +310,19 @@ namespace IKsCraftSyncLauncher.Services
                         needsDownload = true;
                     }
                 }
+                if (needsDownload && jar && reusable.TryGetValue(fileInfo.Hash,out var candidate) &&
+                    await StageCopyAsync(fileInfo,candidate,stagingPath,cancellationToken))
+                {
+                    needsDownload=false;
+                    preverifiedStagingFiles.Add(fileInfo.Path);
+                    ReusedJars++;
+                    ReusedBytes+=fileInfo.Size;
+                }
+                if (needsDownload && jar && string.IsNullOrEmpty(fileInfo.Origin?.Url))
+                {
+                    manual.Add(fileInfo);
+                    needsDownload=false;
+                }
                 if (needsDownload)
                 {
                     _totalBytesToDownload += bytesNeeded;
@@ -313,28 +338,33 @@ namespace IKsCraftSyncLauncher.Services
                 return;
             }
 
-            var downloadFiles = syncFiles.Where(f => filesToDownload.Contains(f.Path)).ToList();
+            if (manual.Count>0) throw new ManualModsRequired(manual,localRootPath);
+            var downloadFiles = syncFiles.Where(f => filesToDownload.Contains(f.Path)).OrderByDescending(f=>f.Size).ToList();
             bool zipSucceeded = false;
             bool hasResumableFiles = downloadFiles.Any(file =>
             {
                 string stagingPath = GetSafePath(stagingRoot, file.Path);
                 return File.Exists(stagingPath) && new FileInfo(stagingPath).Length > 0;
             });
-            if (!hasResumableFiles && ShouldUseDeltaZip(downloadFiles, hasExplicitTargets))
+            var zipFiles=downloadFiles.Where(f=>!ModDistribution.Jar(f.Path)).ToList();
+            if (!hasResumableFiles && ShouldUseDeltaZip(zipFiles, hasExplicitTargets || isInitialInstall))
             {
                 _syncStopwatch.Start();
                 try
                 {
-                    await DownloadFilesAsZipAsync(hostUrl, packName, downloadFiles, stagingRoot, progress, cancellationToken);
-                    await VerifyStagedFilesAsync(syncFiles, stagingRoot, preverifiedStagingFiles, progress, cancellationToken);
-                    zipSucceeded = true;
+                    await DownloadFilesAsZipAsync(hostUrl, packName, zipFiles, stagingRoot, progress, cancellationToken);
+                    await VerifyStagedFilesAsync(zipFiles, stagingRoot, preverifiedStagingFiles, progress, cancellationToken);
+                    foreach (var f in zipFiles)
+                    {
+                        filesToDownload.Remove(f.Path);
+                        preverifiedStagingFiles.Add(f.Path);
+                        _totalBytesToDownload-=f.Size;
+                    }
+                    zipSucceeded = filesToDownload.Count==0;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    DeleteStagedFiles(syncFiles, stagingRoot);
-                    preverifiedStagingFiles.Clear();
-                    filesToDownload = syncFiles.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    _totalBytesToDownload = syncFiles.Sum(f => f.Size);
+                    DeleteStagedFiles(zipFiles, stagingRoot);
                     _totalBytesDownloaded = 0;
                     _syncStopwatch.Restart();
                     progress.Report(SyncProgressInfo.Stage("差分ZIPの取得・検証に失敗したため個別ダウンロードに切り替えます", "再試行中"));
@@ -345,34 +375,48 @@ namespace IKsCraftSyncLauncher.Services
             {
                 _syncStopwatch.Start();
                 _completedSyncFiles = 0;
-                using var semaphore = new SemaphoreSlim(_maxParallel);
                 if (filesToDownload.Count > 0)
                     progress.Report(SyncProgressInfo.Transfer("ファイルをダウンロード中", 0, _totalBytesToDownload, 0)
                         with { TotalFiles = filesToDownload.Count });
-                var downloadTasks = syncFiles.Where(f => filesToDownload.Contains(f.Path)).Select(async fileInfo =>
-                {
-                    await WaitIfPausedAsync(cancellationToken);
-                    await semaphore.WaitAsync(cancellationToken);
-                    try
+                await Parallel.ForEachAsync(downloadFiles.Where(f => filesToDownload.Contains(f.Path)),
+                    new ParallelOptions { MaxDegreeOfParallelism=_maxParallel,CancellationToken=cancellationToken },
+                    async (fileInfo,downloadToken) =>
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        await WaitIfPausedAsync(downloadToken);
+                        downloadToken.ThrowIfCancellationRequested();
                         string stagingPath = GetSafePath(stagingRoot, fileInfo.Path);
                         string? dirPath = Path.GetDirectoryName(stagingPath);
                         if (!string.IsNullOrEmpty(dirPath) && !Directory.Exists(dirPath)) Directory.CreateDirectory(dirPath);
 
-                        await DownloadFileWithProgressAsync(
-                            $"{hostUrl}/download?pack={Uri.EscapeDataString(packName)}&file={Uri.EscapeDataString(fileInfo.Path)}",
-                            stagingPath,
-                            fileInfo.Size,
-                            progress,
-                            fileInfo.Path,
-                            filesToDownload.Count,
-                            cancellationToken);
-                    }
-                    finally { semaphore.Release(); }
-                });
-
-                await Task.WhenAll(downloadTasks);
+                        bool official=ModDistribution.Jar(fileInfo.Path);
+                        string url=official ? fileInfo.Origin!.Url :
+                            $"{hostUrl.TrimEnd('/')}/download?pack={Uri.EscapeDataString(packName)}&file={Uri.EscapeDataString(fileInfo.Path)}";
+                        for(int attempt=0; ; attempt++)
+                        {
+                            try
+                            {
+                                await DownloadFileWithProgressAsync(url,stagingPath,fileInfo.Size,progress,fileInfo.Path,
+                                    filesToDownload.Count,downloadToken,official);
+                                break;
+                            }
+                            catch(Exception e) when (!downloadToken.IsCancellationRequested && attempt<2 &&
+                                e is HttpIOException or EndOfStreamException or OperationCanceledException or
+                                HttpRequestException { StatusCode: null or HttpStatusCode.RequestTimeout or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout or HttpStatusCode.InternalServerError })
+                            {
+                                progress.Report(SyncProgressInfo.Stage($"再接続 {attempt+1}/2  {fileInfo.Path}","再試行中"));
+                                await Task.Delay(500 << attempt,downloadToken);
+                            }
+                            catch(Exception e) when (official && !downloadToken.IsCancellationRequested &&
+                                e is HttpRequestException or HttpIOException or EndOfStreamException or OperationCanceledException)
+                            {
+                                string cause=e is HttpRequestException { StatusCode: {} status } ? $"HTTP {(int)status}" : "通信エラー";
+                                fileInfo.Origin=fileInfo.Origin! with {Url="",Note=$"公式ファイルを取得できません（{cause}）。配布元を確認してください。"};
+                                lock(manual) manual.Add(fileInfo);
+                                break;
+                            }
+                        }
+                    });
+                if(manual.Count>0) throw new ManualModsRequired(manual,localRootPath);
                 ReceivedBytes += _totalBytesDownloaded;
                 await VerifyStagedFilesAsync(syncFiles, stagingRoot, preverifiedStagingFiles, progress, cancellationToken);
             }
@@ -499,7 +543,7 @@ namespace IKsCraftSyncLauncher.Services
 
         private bool ShouldUseDeltaZip(List<FileEntry> files, bool hasExplicitTargets)
         {
-            if (!hasExplicitTargets || files.Count < 8) return false;
+            if (!hasExplicitTargets || files.Count is <8 or >2000) return false;
 
             long totalBytes = files.Sum(f => f.Size);
             if (totalBytes <= 0 || totalBytes > 512L * 1024 * 1024) return false;
@@ -616,7 +660,7 @@ namespace IKsCraftSyncLauncher.Services
                 string relativePath = NormalizePath(entry.FullName).TrimStart('/');
                 if (!remainingPaths.Remove(relativePath, out long expectedSize) || expectedSize != entry.Length)
                     throw new InvalidDataException($"ZIP内に未要求・重複・サイズ不一致のファイルが含まれています: {entry.FullName}");
-                string destinationPath = Path.GetFullPath(Path.Combine(fullRoot, relativePath));
+                string destinationPath = GetSafePath(fullRoot,relativePath);
                 if (!destinationPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException($"ZIP内に危険なパスが含まれています: {entry.FullName}");
 
@@ -626,7 +670,7 @@ namespace IKsCraftSyncLauncher.Services
                 using (var entryStream = entry.Open())
                 using (var fs = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true))
                 {
-                    await entryStream.CopyToAsync(fs, cancellationToken);
+                    await ProgressCopy.CopyAsync(entryStream,fs,expectedSize,null,"展開中",cancellationToken,expectedSize);
                 }
 
                 progress.Report(SyncProgressInfo.Files("差分ZIPを展開中", ++processedEntries, totalEntries, relativePath, "展開中"));
@@ -810,12 +854,19 @@ namespace IKsCraftSyncLauncher.Services
             catch { }
         }
 
-        internal static string GetSafePath(string rootPath, string relativePath)
+        internal static string GetSafePath(string rootPath, string relativePath, bool checkLinks=true)
         {
             string fullRoot = EnsureTrailingDirectorySeparator(Path.GetFullPath(rootPath));
             string fullPath = Path.GetFullPath(Path.Combine(fullRoot, NormalizePath(relativePath).TrimStart('/')));
             if (!fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"危険な相対パスを検出しました: {relativePath}");
+            if(checkLinks)
+                for(string? p=fullPath; p!=null && p.Length>=fullRoot.Length-1; p=Path.GetDirectoryName(p))
+                {
+                    var attributes=new FileInfo(p).Attributes;
+                    if((int)attributes!=-1 && attributes.HasFlag(FileAttributes.ReparsePoint))
+                        throw new InvalidDataException($"同期先のリンクは使用できません。 {relativePath}");
+                }
             return fullPath;
         }
 
@@ -838,7 +889,14 @@ namespace IKsCraftSyncLauncher.Services
                     throw new InvalidDataException($"manifestに絶対パスがあります: {file.Path}");
 
                 string normalizedPath = NormalizePath(file.Path).TrimStart('/');
-                string validatedFullPath = GetSafePath(validationRoot, normalizedPath);
+                if(normalizedPath.Split('/').Any(s=>s.Length==0 || s.EndsWith('.') || s.EndsWith(' ') ||
+                    s.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
+                    System.Text.RegularExpressions.Regex.IsMatch(s,@"(?i)^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)")))
+                    throw new InvalidDataException("Windows で使用できない同期パスです。");
+                if(file.Origin is {} origin && (!ModDistribution.Jar(file.Path) || origin.Url==null || origin.Page==null ||
+                    origin.Url!="" && !ModDistribution.DownloadUrl(origin.Url) || origin.Page!="" && !ModDistribution.Page(origin.Page)))
+                    throw new InvalidDataException($"許可されていない配布先です。 {file.Path}");
+                string validatedFullPath = GetSafePath(validationRoot, normalizedPath,false);
                 string canonicalPath = NormalizePath(Path.GetRelativePath(validationRoot, validatedFullPath));
                 if (!canonicalPath.Equals(normalizedPath, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException($"manifestのファイルパスが正規形ではありません: {file.Path}");
@@ -846,8 +904,8 @@ namespace IKsCraftSyncLauncher.Services
                 if (!managedPath) throw new InvalidDataException($"manifestに管理対象外のパスがあります: {file.Path}");
                 if (!paths.Add(normalizedPath)) throw new InvalidDataException($"manifestに重複したパスがあります: {file.Path}");
 
-                if (!string.IsNullOrWhiteSpace(file.Hash) &&
-                    (file.Hash.Length != 64 || file.Hash.Any(character => !Uri.IsHexDigit(character))))
+                if (string.IsNullOrWhiteSpace(file.Hash) ||
+                    file.Hash.Length != 64 || file.Hash.Any(character => !Uri.IsHexDigit(character)))
                 {
                     throw new InvalidDataException($"manifestのSHA256形式が不正です: {file.Path}");
                 }
@@ -876,10 +934,11 @@ namespace IKsCraftSyncLauncher.Services
             IProgress<SyncProgressInfo> progress,
             string fileName,
             int totalFiles,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,bool official)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
-            AddRequestHeaders(request);
+            if(!official) AddRequestHeaders(request);
+            else request.Headers.UserAgent.ParseAdd($"IKsCraftSyncLauncher/{AppUpdater.CurrentAppVersion}");
             long localSize = 0;
 
             if (File.Exists(destination))
@@ -892,11 +951,12 @@ namespace IKsCraftSyncLauncher.Services
                 }
             }
 
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var response = await (official ? OfficialClient : _httpClient).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
 
             bool isPartial = response.StatusCode == HttpStatusCode.PartialContent;
-            if (isPartial && response.Content.Headers.ContentRange?.From != localSize)
+            if (isPartial && (response.Content.Headers.ContentRange?.From != localSize ||
+                response.Content.Headers.ContentRange?.Length != hostSize || response.Content.Headers.ContentRange?.To != hostSize-1))
                 throw new InvalidDataException($"再開位置が一致しません: {fileName}");
             if (!isPartial)
             {
@@ -911,11 +971,18 @@ namespace IKsCraftSyncLauncher.Services
             long totalRead = 0;
             int read;
             long effectiveFileTotalBytes = isPartial ? hostSize - localSize : hostSize;
+            if (response.Content.Headers.ContentLength is long actual && actual!=effectiveFileTotalBytes)
+                throw new InvalidDataException($"配布元のファイルサイズが一致しません。 {fileName}");
             var fileStopwatch = System.Diagnostics.Stopwatch.StartNew();
             long lastProgressReportMs = 0;
 
-            while ((read = await stream.ReadAsync(buffer, 0, buffer.Length, cancellationToken)) > 0)
+            using var inactivity=CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            while (true)
             {
+                inactivity.CancelAfter(TimeSpan.FromSeconds(45));
+                read=await stream.ReadAsync(buffer.AsMemory(),inactivity.Token);
+                inactivity.CancelAfter(Timeout.Infinite);
+                if(read==0) break;
                 cancellationToken.ThrowIfCancellationRequested();
                 await WaitIfPausedAsync(cancellationToken);
                 if (localSize + totalRead + read > hostSize)
@@ -955,7 +1022,7 @@ namespace IKsCraftSyncLauncher.Services
             }
 
             if (totalRead != effectiveFileTotalBytes)
-                throw new InvalidDataException($"ファイル受信が途中で終了しました: {fileName}");
+                throw new EndOfStreamException($"ファイル受信が途中で終了しました: {fileName}");
             await fileStream.FlushAsync(cancellationToken);
             ReportDownload(true);
 
@@ -964,7 +1031,7 @@ namespace IKsCraftSyncLauncher.Services
                 lock (_progressLock)
                 {
                     if (finished) _completedSyncFiles++;
-                    progress.Report(SyncProgressInfo.Transfer("ファイルをダウンロード中",
+                    progress.Report(SyncProgressInfo.Transfer(official ? "公式配布元から取得中" : "ホストから取得中",
                         Interlocked.Read(ref _totalBytesDownloaded), Interlocked.Read(ref _totalBytesToDownload),
                         _syncStopwatch.Elapsed.TotalSeconds, fileName) with
                     {
@@ -1008,10 +1075,10 @@ namespace IKsCraftSyncLauncher.Services
                     continue;
                 }
                 if (!Directory.Exists(localDirPath)) continue;
-                foreach (var file in Directory.GetFiles(localDirPath, "*", SearchOption.AllDirectories))
+                foreach (var file in BuildFiles.Files(localDirPath))
                 {
                     string relativePath = Path.GetRelativePath(localRootPath, file).Replace("\\", "/");
-                    if (extended && !previous.Contains(relativePath)) continue;
+                    if (PackSyncPolicy.PrivateFile(relativePath) || extended && !previous.Contains(relativePath)) continue;
                     if (PackSyncPolicy.IsInitialSyncOnly(relativePath, hostManifest)) continue;
                     if (!hostFiles.Contains(relativePath) && !ModExclusion.Excluded(relativePath, file))
                     {

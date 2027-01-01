@@ -113,7 +113,7 @@ internal static class CurseForgePresets
         var pin = Releases.SingleOrDefault(r => r.Project == project && r.Minecraft == mc &&
             r.Loader.Equals(loader, StringComparison.OrdinalIgnoreCase));
         if (pin == null) return [];
-        var url = $"https://edge.forgecdn.net/files/{pin.FileId / 1000}/{pin.FileId % 1000}/{Uri.EscapeDataString(pin.Name)}";
+        var url = $"https://www.curseforge.com/minecraft/mc-mods/{project.ProjectId[3..]}/files/{pin.FileId}";
         var version = new ModVersion(pin.FileId.ToString(), pin.Name, "release", default, 0,
             new ModVersionFile(pin.Name, url, 0, pin.Hash)) { Side = project.Side };
         if (pin.Loader == "fabric") version.Required.Add(new("P7dR8mSH", ""));

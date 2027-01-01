@@ -8,12 +8,12 @@ internal sealed record BuildDiagnostics(string Cause, string Advice, string Log)
 {
     public string Report => $"【推定原因】\n{Cause}\n\n【対処】\n{Advice}\n\n{Log}";
     private static readonly Regex Secret = new(
-        """(?i)(\b(?:authorization|x-api-key|access[_-]?token|refresh[_-]?token|client[_-]?token|api[_-]?key|token|session(?:id)?|password|passwd|username|uuid|xuid|clientid|signature|sig)\b["']?[\t ]*(?:[:=,][\t ]*|[\t ]+)(?:(?:bearer|basic)[\t ]+)?)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&,\]]+)""",
+        """(?i)(\b(?:authorization|x-api-key|access[_-]?token|refresh[_-]?token|client[_-]?token|api[_-]?key|token|session(?:id)?|password|passwd|signature|sig)\b["']?[\t ]*(?:[:=,][\t ]*|[\t ]+)(?:(?:bearer|basic)[\t ]+)?)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&,\]]+)""",
         RegexOptions.NonBacktracking);
     public static string Mask(string text)
     {
+        text = Regex.Replace(text,@"(?i)CURSEFORGE_API_KEY\s*[:=]\s*[^\r\n]+","CURSEFORGE_API_KEY=***");
         text = Secret.Replace(text,"$1***");
-        text = Regex.Replace(text,@"(?i)([a-z]:[\\/]Users[\\/])[^\\/\r\n]+","$1***");
         return Regex.Replace(text,@"(?i)(https?://)[^\s/@]+@","$1***@");
     }
 

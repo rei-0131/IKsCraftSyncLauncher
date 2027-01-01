@@ -1,0 +1,143 @@
+<UserControl x:Class="IKsCraftSyncLauncher.PackBuildView"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" FontSize="13" FontWeight="Normal" Background="#25272C" Foreground="#ECEEF4">
+ <UserControl.Resources>
+  <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#E4E7EE"/><Setter Property="Margin" Value="0,4,12,4"/></Style>
+  <Style TargetType="TextBox">
+   <Setter Property="Height" Value="28"/><Setter Property="MinWidth" Value="36"/>
+   <Setter Property="Background" Value="#202329"/><Setter Property="Foreground" Value="White"/><Setter Property="CaretBrush" Value="White"/>
+   <Setter Property="BorderBrush" Value="#515761"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Padding" Value="5,0"/>
+  </Style>
+  <Style TargetType="ComboBox"><Setter Property="Foreground" Value="#202329"/><Setter Property="MinHeight" Value="28"/></Style>
+  <Style TargetType="Button">
+   <Setter Property="Height" Value="30"/><Setter Property="Margin" Value="4,0,0,0"/><Setter Property="MinWidth" Value="52"/>
+   <Setter Property="Background" Value="#505FCD"/><Setter Property="Foreground" Value="White"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value><ControlTemplate TargetType="Button">
+     <Border Background="{TemplateBinding Background}" CornerRadius="4"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.48"/></Trigger>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.85"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="Label" TargetType="TextBlock"><Setter Property="Foreground" Value="#B8C0D1"/><Setter Property="Margin" Value="0,10,0,4"/></Style>
+ </UserControl.Resources>
+ <Grid Margin="12">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <DockPanel Margin="0,0,0,10">
+   <Button Content="新規" Click="New_Click" DockPanel.Dock="Right" x:Name="NewButton"/>
+   <Button Content="復元" ToolTip="選択した世代を検証してから公開" Click="Restore_Click" DockPanel.Dock="Right" x:Name="RestoreButton"/>
+   <ComboBox x:Name="Backups" Width="165" DockPanel.Dock="Right" ToolTip="最新2世代" VerticalContentAlignment="Center"/>
+   <TextBlock Text="パック構築" FontWeight="Bold" FontSize="18" Margin="0,0,16,0" VerticalAlignment="Center"/>
+   <ComboBox x:Name="Recipes" DisplayMemberPath="Label" SelectionChanged="Recipe_Changed" Margin="0,0,8,0" VerticalContentAlignment="Center"/>
+  </DockPanel>
+  <Grid Grid.Row="1">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="310" MinWidth="235"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*" MinWidth="260"/></Grid.ColumnDefinitions>
+   <Border Background="#31343B" CornerRadius="6" Padding="12,8,6,8">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel x:Name="Editor" Margin="0,0,6,0">
+      <TextBlock Text="01   元パック" FontWeight="Bold" Foreground="#95E5D0" FontSize="15"/>
+      <TextBlock Text="mods を含むフォルダ" Style="{StaticResource Label}"/>
+      <DockPanel><Button Content="参照" DockPanel.Dock="Right" Click="Browse_Click" Tag="SourcePath"/><TextBox x:Name="SourcePath"/></DockPanel>
+      <TextBlock Text="パック名" Style="{StaticResource Label}"/>
+      <TextBox x:Name="PackName"/>
+      <TextBlock Text="既存サーバーを取り込む場合のみ指定" Style="{StaticResource Label}"/>
+      <DockPanel><Button Content="参照" DockPanel.Dock="Right" Click="Browse_Click" Tag="ExistingPath"/><TextBox x:Name="ExistingPath"/></DockPanel>
+      <TextBlock Text="Minecraft     /    ローダー     /    バージョン" Style="{StaticResource Label}"/>
+      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition Width="100"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <TextBox x:Name="Mc"/>
+       <ComboBox x:Name="Loader" Grid.Column="1" Margin="4,0" VerticalContentAlignment="Center"/>
+       <ComboBox x:Name="LoaderVer" Grid.Column="2" IsEditable="True" VerticalContentAlignment="Center"/>
+      </Grid>
+      <Button Content="ローダーの候補を取得" Background="#495161" Margin="0,5,0,0" Click="Versions_Click"/>
+      <TextBlock Text="02   構築設定" FontWeight="Bold" FontSize="15" Foreground="#95E5D0" Margin="0,16,0,0"/>
+      <UniformGrid Columns="3">
+       <StackPanel Margin="0,0,4,0"><TextBlock Text="サーバー GB" Style="{StaticResource Label}"/><TextBox x:Name="Ram"/></StackPanel>
+       <StackPanel Margin="0,0,4,0"><TextBlock Text="配信用 GB" Style="{StaticResource Label}"/><TextBox x:Name="ClientRam"/></StackPanel>
+       <StackPanel><TextBlock Text="ポート" Style="{StaticResource Label}"/><TextBox x:Name="Port"/></StackPanel>
+      </UniformGrid>
+      <WrapPanel Margin="0,9,0,0">
+       <CheckBox x:Name="Dependencies" Content="前提MOD自動取得"/>
+       <CheckBox x:Name="Utilities" Content="便利系"/>
+       <CheckBox x:Name="Performance" Content="軽量化・最適化"/>
+       <CheckBox x:Name="Waystones" Content="Waystones"/>
+      </WrapPanel>
+      <TextBlock Text="生成先の親フォルダ" Style="{StaticResource Label}"/>
+      <DockPanel><Button Content="参照" DockPanel.Dock="Right" Click="Browse_Click" Tag="RootPath"/><TextBox x:Name="RootPath"/></DockPanel>
+      <Expander Header="共通設定・Java" Foreground="White" Margin="0,10,0,0" IsExpanded="True">
+       <StackPanel>
+        <TextBlock Text="標準の server.properties があるフォルダ" Style="{StaticResource Label}"/>
+        <DockPanel><Button Content="参照" DockPanel.Dock="Right" Click="Browse_Click" Tag="TemplatePath"/><TextBox x:Name="TemplatePath"/></DockPanel>
+        <TextBlock Text="Java 実行ファイル（空欄で自動検出）" Style="{StaticResource Label}"/>
+        <TextBox x:Name="JavaPath"/>
+        <TextBlock Text="ダッシュボード URL（同一PC）" Style="{StaticResource Label}"/>
+        <TextBox x:Name="Dashboard"/>
+        <DockPanel Margin="0,8"><Button Content="設定保存" MinWidth="80" DockPanel.Dock="Right" Click="Save_Click"/>
+         <TextBlock Text="修正回数（0～20）" VerticalAlignment="Center"/><TextBox x:Name="Retries" Width="44"/>
+        </DockPanel>
+       </StackPanel>
+      </Expander>
+     </StackPanel>
+    </ScrollViewer>
+   </Border>
+   <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Center" Background="#414652"/>
+   <Grid Grid.Column="2">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="3*"/><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,6">
+     <CheckBox x:Name="OnlyNew" Content="初回のみ" DockPanel.Dock="Right" Click="Filter_Click"/>
+     <TextBlock x:Name="Summary" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#9FE0D6"/>
+    </DockPanel>
+    <DataGrid x:Name="ModGrid" Grid.Row="1" ColumnWidth="SizeToHeader" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+      HeadersVisibility="Column" RowHeight="28" GridLinesVisibility="None" Background="#202227" Foreground="White"
+      RowBackground="#31343B" AlternatingRowBackground="#383C45" BorderThickness="0" EnableRowVirtualization="True">
+     <DataGrid.ColumnHeaderStyle><Style TargetType="DataGridColumnHeader"><Setter Property="Background" Value="#434957"/><Setter Property="Foreground" Value="White"/><Setter Property="Padding" Value="6"/></Style></DataGrid.ColumnHeaderStyle>
+     <DataGrid.Columns>
+      <DataGridTemplateColumn Width="46" Header="配信"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox Margin="10,6" IsChecked="{Binding Client,UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding ClientAllowed}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+      <DataGridTemplateColumn Width="70" Header="サーバー"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox Margin="10,6" HorizontalAlignment="Center" IsChecked="{Binding Server,UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding ServerAllowed}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+      <DataGridTextColumn Header="MOD" Binding="{Binding Name}" Width="*" MinWidth="136" IsReadOnly="True"/>
+      <DataGridTextColumn Width="134" Header="導入方法" Binding="{Binding Route}" IsReadOnly="True"/>
+      <DataGridTextColumn Width="108" Header="対応先" Binding="{Binding Side}" IsReadOnly="True"/>
+      <DataGridTextColumn Width="68" Header="MC" Binding="{Binding Mc}" IsReadOnly="True"/>
+      <DataGridTextColumn Width="80" Header="ローダー" Binding="{Binding Loader}" IsReadOnly="True"/>
+      <DataGridTextColumn Width="100" Header="版" Binding="{Binding Version}" IsReadOnly="True"/>
+      <DataGridTextColumn Width="48" Header="履歴" Binding="{Binding Played}" IsReadOnly="True"/>
+      <DataGridTextColumn Width="276" Header="ファイル" Binding="{Binding File}" IsReadOnly="True"/>
+     </DataGrid.Columns>
+    </DataGrid>
+    <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+     <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers><DataTrigger Binding="{Binding HasItems,ElementName=ModGrid}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+     </Style></StackPanel.Style>
+     <TextBlock Text="ここに解析したMODが表示されます" Foreground="#D2D8E3" FontSize="15" HorizontalAlignment="Center"/>
+     <TextBlock Text="フォルダを選択  →  解析  →  一括構築  →  起動確認  →  公開" TextWrapping="Wrap" Foreground="#A2ADBF" Margin="8,10,8,0"/>
+    </StackPanel>
+    <DockPanel Grid.Row="2" Margin="0,6,0,5">
+     <Button DockPanel.Dock="Right" Content="ログをコピー" MinWidth="98" Height="26" Background="#454D5C" Click="CopyLog_Click"/>
+     <Button DockPanel.Dock="Right" x:Name="LastFailure" Content="前回のエラー" MinWidth="98" Height="26" Background="#454D5C" Click="LastFailure_Click" IsEnabled="False"/>
+     <TextBlock Text="解析・構築ログ" VerticalAlignment="Center" FontWeight="Bold"/>
+    </DockPanel>
+    <TextBox Grid.Row="3" x:Name="LogBox" Height="Auto" Background="#17191D" Foreground="#DCE5F5" TextWrapping="Wrap" VerticalContentAlignment="Top"
+      IsReadOnly="True" Padding="8" VerticalScrollBarVisibility="Auto"/>
+    <StackPanel Grid.Row="4" Margin="0,6,0,0">
+     <CheckBox x:Name="Eula" Content="Minecraft EULA を確認して同意し、テスト用に MOD を実行する"/>
+     <WrapPanel><Button Content="EULA を開く" Background="#454D5C" MinWidth="110" Click="Eula_Click"/>
+      <CheckBox x:Name="Register" IsChecked="True" Content="公開時にダッシュボードに登録" Margin="12,6,0,0"/></WrapPanel>
+    </StackPanel>
+   </Grid>
+  </Grid>
+  <StackPanel Grid.Row="2" Margin="0,9,0,0">
+   <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,0,0,5"/>
+   <ProgressBar x:Name="Bar" Maximum="100" Height="4" Margin="0,0,0,8" Foreground="#54D6B9"/>
+   <WrapPanel HorizontalAlignment="Right">
+    <Button Content="中止" x:Name="Stop" Click="Stop_Click" Background="#B24450" IsEnabled="False"/>
+    <Button Content="解析" MinWidth="80" x:Name="Analyze" Click="Analyze_Click"/>
+    <Button Content="一括構築" MinWidth="96" x:Name="Build" Click="Build_Click"/>
+    <Button Content="再登録・起動" MinWidth="112" x:Name="Relaunch" Click="Relaunch_Click" ToolTip="公式ランチャーを完全に終了した後、今回のテスト用構成だけを再登録して起動します。"/>
+    <Button Content="クライアント確認" MinWidth="134" x:Name="Verify" Click="Verify_Click"/>
+    <Button Content="公開を承認" MinWidth="110" x:Name="Publish" Click="Publish_Click" Background="#227F6A"/>
+   </WrapPanel>
+  </StackPanel>
+ </Grid>
+</UserControl>

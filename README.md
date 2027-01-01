@@ -10,12 +10,24 @@ IKsCraftSyncLauncher is a Windows application for managing Minecraft Java Editio
 
 ## CurseForge integration
 
-The planned use of the CurseForge REST API includes identifying installed mods by file fingerprint, retrieving project information and finding compatible dependency releases. The launcher checks distribution permissions and file hashes before installing files obtained through the API.
+The launcher uses the CurseForge REST API for identifying installed mods by file fingerprint, retrieving project information and finding compatible dependency releases. The launcher checks distribution permissions and file hashes before installing files obtained through the API.
 
-This repository contains the project overview only. The application source, builds and mod files are private.
+This repository contains the Windows launcher source and smoke tests. It does not include builds, user settings or mod files.
 
 ## 日本語
 
 Minecraft Java Edition で友人と遊ぶための Windows 向けランチャーです。ホストはひとつのパックからサーバー用とクライアント用の構成を作成し、起動を確認してから配信できます。参加者は配信された構成を同期し、過去に遊んだ MOD をパック別・バージョン別に確認できます。
 
-このリポジトリではプロジェクト概要のみを公開しています。
+Windows 版のソースコードとテストを公開しています。利用者ごとの設定、実行ファイル、MOD 本体は含みません。
+
+## Build and test
+
+Use Windows with the .NET 10 SDK. Run the following commands from the repository root.
+
+    dotnet build IKsCraftSyncLauncher.csproj -c Release
+    dotnet run --project Tests/IKsCraftSyncLauncher.SmokeTests -c Release
+    dotnet publish IKsCraftSyncLauncher.csproj -c Release -p:PublishProfile=FolderProfile
+
+For pack construction, select your own server template folder containing server.properties. To enable optional CurseForge API lookups, set CURSEFORGE_API_KEY locally before starting the launcher. Keep credentials out of source control and shared logs.
+
+パック構築時には server.properties を含むテンプレートフォルダを指定してください。CurseForge の追加検索を使う場合は、起動前に環境変数 CURSEFORGE_API_KEY を設定してください。

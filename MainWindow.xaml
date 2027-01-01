@@ -1,0 +1,630 @@
+<Window x:Class="IKsCraftSyncLauncher.MainWindow"
+        xmlns:local="clr-namespace:IKsCraftSyncLauncher"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="CraftSync Launcher" Height="820" Width="1100" MinWidth="640" MinHeight="480" UseLayoutRounding="True"
+        Background="#202225" Foreground="#DCDDDE" WindowStartupLocation="CenterScreen"
+        Closing="Window_Closing">
+
+    <Window.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#DCDDDE"/>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="#2F3136"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#4F545C"/>
+            <Setter Property="Padding" Value="5,0"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Background" Value="#2F3136"/>
+            <Setter Property="Foreground" Value="Black"/>
+            <Setter Property="Padding" Value="5,2"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#5865F2"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.48"/></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.86"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Name="MainGrid">
+        <TabControl Background="#36393F" BorderThickness="0">
+            <!-- 🎮 クライアント タブ -->
+            <TabItem Header=" 🎮 クライアント (プレイ) " FontSize="16" FontWeight="Bold">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                <Grid MinWidth="990" MinHeight="735"
+                      Width="{Binding ViewportWidth, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
+                      Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
+                      TextElement.FontSize="14" TextElement.FontWeight="Normal">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Background="#2F3136" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                                    <TextBlock Text="接続方式:" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <ComboBox Name="ConnectionModeComboBox" Width="100" Height="30" Margin="0,0,8,0" SelectionChanged="ConnectionModeComboBox_SelectionChanged">
+                                        <ComboBoxItem Content="Porthole" Tag="Porthole"/>
+                                        <ComboBoxItem Content="Hamachi" Tag="Hamachi"/>
+                                    </ComboBox>
+                                    <TextBlock Text="接続先URL:" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBox Name="HostUrlTextBox" Width="210" Height="30" Margin="0,0,5,0" ToolTip="Porthole: http://127.0.0.1:9123 / Hamachi: http://25.x.x.x:9123"/>
+                                    <Button Name="FetchPacksButton" Content="パック情報を取得" Width="130" Height="30" Click="FetchPacksButton_Click" Margin="0,0,5,0"/>
+                                    <Button Name="RunDiagnosticButton" Content="接続診断" Width="70" Height="30" Background="#4F545C" Click="RunDiagnosticButton_Click" ToolTip="繋がらない時の原因を調べます"/>
+                                    <Button Name="ExportDiagnosticButton" Content="診断ZIP" Width="80" Height="30" Background="#4F545C" Click="ExportDiagnosticButton_Click" Margin="5,0,0,0"/>
+                                </StackPanel>
+                                <TextBlock Name="HostStatusIndicator" TextTrimming="CharacterEllipsis" FontSize="13" Text="🟡 サーバー: 確認中..." VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="Bold" Foreground="Yellow"/>
+                            </DockPanel>
+                            <TextBlock Name="ConnectionModeHintText" TextWrapping="Wrap" Text="" Foreground="#B9BBBE" Margin="0,0,0,7"/>
+
+                            <Border Background="#202225" CornerRadius="5" Padding="10" Margin="0,0,0,7">
+                                <StackPanel>
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button Name="LocalPlayButton" Content="▶ ゲームを起動" DockPanel.Dock="Right" Width="180" Height="35" Background="#248449" Click="LocalPlayButton_Click"/>
+                                    <Button Name="FavoritePackButton" DockPanel.Dock="Right" Content="お気に入り" Width="100" Height="35" Background="#4F545C" Margin="0,0,10,0" Click="FavoritePackButton_Click"/>
+                                    <TextBlock Text="プレイパック:" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="Bold"/>
+                                    <ComboBox Name="PacksComboBox" Height="35" Margin="0,0,10,0" FontSize="14" FontWeight="Bold" SelectionChanged="PacksComboBox_SelectionChanged"/>
+                                </DockPanel>
+                                <WrapPanel>
+                                    <Button Name="ShowPackDetailsButton" Content="Mod一覧" Width="80" Height="35" Background="#4F545C" Margin="0,0,10,0" Click="ShowPackDetailsButton_Click"/>
+                                    <Button Name="ShowHistoryButton" Content="履歴" Width="60" Height="35" Background="#4F545C" Margin="0,0,10,0" Click="ShowHistoryButton_Click"/>
+                                    <Button Name="VerifyPackButton" Content="検証のみ" Width="80" Height="35" Background="#4F545C" Margin="0,0,10,0" Click="VerifyPackButton_Click"/>
+                                    <Button Name="RepairPackButton" Content="修復のみ" Width="80" Height="35" Background="#A65C0A" Margin="0,0,10,0" Click="RepairPackButton_Click"/>
+                                    <Button Content="📁 開く" Width="70" Height="35" Background="#4F545C" Margin="0,0,10,0" Click="OpenLocalPackFolder_Click" ToolTip="保存先フォルダを開く"/>
+                                    <Button Name="DeleteLocalPackButton" Content="🗑️ 削除" Width="70" Height="35" Background="#ED4245" Margin="0,0,10,0" Click="DeleteLocalPackButton_Click" ToolTip="ローカルパックを削除"/>
+                                </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#202225" CornerRadius="5" Padding="10" Margin="0,0,0,7">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <TextBlock Text="共有コード" VerticalAlignment="Center" FontWeight="Bold" DockPanel.Dock="Left" Margin="0,0,8,0"/>
+                                        <Button Name="ReadShareClipboardButton" Content="📥 クリップボードから" Width="150" Height="28" DockPanel.Dock="Right" Background="#3BA55D" Click="ReadShareClipboard_Click" Margin="6,0,0,0" ToolTip="クリップボードの共有コードを読んで表示します(貼り付け操作は不要)"/>
+                                        <Button Name="ParseShareCodeButton" Content="読み取り" Width="80" Height="28" DockPanel.Dock="Right" Background="#5865F2" Click="ParseShareCode_Click" Margin="6,0,0,0" ToolTip="この欄に貼り付けた共有コードを読みます"/>
+                                        <TextBox Name="ShareCodeTextBox" Height="28" FontFamily="Consolas" FontSize="12" ToolTip="ホストが「これを指定する」でコピーしたJSONをここに貼り付けます (Ctrl+V)"/>
+                                    </DockPanel>
+                                    <TextBlock Name="ShareCodeHintText"
+                                               Text="ホストがコピーした共有コードを貼り付けると、接続方式・URL・パックとバージョンを表示してからダウンロードを確認します。"
+                                               Foreground="#B9BBBE"
+                                               FontSize="12"
+                                               TextWrapping="Wrap"
+                                               Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#202225" CornerRadius="5" Padding="10">
+                                <StackPanel>
+                                    <TextBlock Name="McServerStatusIndicator" Text="⚪ MCサーバー: ---" VerticalAlignment="Center" FontWeight="Bold" Foreground="#B9BBBE"/>
+                                    <TextBlock Name="PlayerListText" Text="" Foreground="#B9BBBE" TextTrimming="CharacterEllipsis" Margin="0,5,0,0" Visibility="Collapsed"/>
+                                    <DockPanel Margin="0,8,0,0">
+                                        <Button Name="OpenStatusDashboardButton"
+                                                Content="🌐 サーバー状況を開く"
+                                                Width="170"
+                                                Height="28"
+                                                Background="#5865F2"
+                                                FontWeight="Bold"
+                                                DockPanel.Dock="Right"
+                                                Margin="6,0,0,0"
+                                                Click="OpenStatusDashboard_Click"
+                                                ToolTip="サーバー状況ダッシュボード(Minecraft_Server_Status)を標準ブラウザで開きます。URL欄が空なら接続先URLから作ります"/>
+                                        <TextBlock Text="サーバー状況URL:" VerticalAlignment="Center" DockPanel.Dock="Left" Margin="0,0,8,0" Foreground="#B9BBBE"/>
+                                        <TextBox Name="StatusDashboardUrlTextBox"
+                                                 Height="28"
+                                                 FontFamily="Consolas"
+                                                 FontSize="12"
+                                                 TextChanged="StatusDashboardUrlTextBox_TextChanged"
+                                                 ToolTip="空なら接続先URLのホスト部で http://…:9080 を開きます。別のポートやアドレスを使うときはここに直接入力します(例: http://25.x.x.x:9080)"/>
+                                    </DockPanel>
+                                    <TextBlock Name="StatusDashboardHintText" Text="" Foreground="#B9BBBE" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="1" Background="#2F3136" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="処理ログ:" FontWeight="Bold" Margin="0,0,0,7"/>
+                            <TextBox Name="ResultTextBox" Grid.Row="1" MinHeight="30" TextWrapping="Wrap" VerticalContentAlignment="Top" IsReadOnly="True" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="13" Margin="0,0,0,8"/>
+
+                            <StackPanel Grid.Row="2">
+                                <TextBlock Name="ProgressMessageText" TextWrapping="Wrap" Text="待機中" Margin="0,0,0,5"/>
+                                <ProgressBar Name="SyncProgressBar" Height="15" Minimum="0" Maximum="100" Value="0" Foreground="#5865F2" Background="#4F545C" BorderThickness="0"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="2" Background="#2F3136" CornerRadius="8" Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="80"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="クライアント保存先:" VerticalAlignment="Center" FontWeight="Bold" Foreground="LightGreen"/>
+                                <TextBox Name="ClientFolderTextBox" Grid.Column="1" IsReadOnly="True" Height="30" Margin="0,0,10,0"/>
+                                <Button Name="ChangeClientFolderButton" Content="変更" Grid.Column="2" Height="30" Background="#4F545C" Click="ChangeClientFolderButton_Click"/>
+                            </Grid>
+
+                            <Grid Grid.Row="1" Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="130"/>
+                                    <ColumnDefinition Width="140"/>
+                                    <ColumnDefinition Width="70"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock Text="ダウンロード上限速度:" VerticalAlignment="Center" FontWeight="Bold" Foreground="LightGreen"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <TextBox Name="MaxKbpsTextBox" Width="80" Height="30" TextChanged="MaxKbpsTextBox_TextChanged" Margin="0,0,5,0"/>
+                                    <TextBlock Text="KB/s" VerticalAlignment="Center" Foreground="#B9BBBE"/>
+                                </StackPanel>
+
+                                <TextBlock Text="並列ダウンロード数:" Grid.Column="2" VerticalAlignment="Center" FontWeight="Bold" Foreground="LightGreen" HorizontalAlignment="Right" Margin="0,0,10,0"/>
+                                <ComboBox Name="ParallelComboBox" Grid.Column="3" Width="60" Height="30" SelectionChanged="ParallelComboBox_SelectionChanged">
+                                    <ComboBoxItem Content="1"/>
+                                    <ComboBoxItem Content="2"/>
+                                    <ComboBoxItem Content="3" IsSelected="True"/>
+                                    <ComboBoxItem Content="4"/>
+                                    <ComboBoxItem Content="5"/>
+                                </ComboBox>
+                                <TextBlock Text="(※ 3推奨)" Grid.Column="4" VerticalAlignment="Center" Foreground="#B9BBBE" Margin="10,0,0,0"/>
+                            </Grid>
+
+                            <Grid Grid.Row="2" Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="ローカル動作調整:" VerticalAlignment="Center" FontWeight="Bold" Foreground="LightGreen"/>
+                                <StackPanel Grid.Column="1" Orientation="Vertical">
+                                    <StackPanel Orientation="Horizontal">
+                                        <CheckBox Name="OverrideMemoryCheckBox" Content="ホストのメモリ指定を無視して自分で決める" Foreground="White" VerticalAlignment="Center" Margin="0,0,15,0" Checked="OverrideMemory_Changed" Unchecked="OverrideMemory_Changed"/>
+                                        <Slider Name="ClientMemorySlider" Minimum="2" Maximum="16" Value="4" TickFrequency="1" IsSnapToTickEnabled="True" Width="120" VerticalAlignment="Center" Margin="0,0,10,0" IsEnabled="False" ValueChanged="ClientMemorySlider_ValueChanged"/>
+                                        <TextBlock Text="{Binding ElementName=ClientMemorySlider, Path=Value, StringFormat={}{0} GB}" VerticalAlignment="Center" Foreground="White" FontWeight="Bold"/>
+                                    </StackPanel>
+                                    <CheckBox Name="AutoLaunchAfterSyncCheckBox" Content="同期完了後に自動でゲームを起動する" Foreground="White" VerticalAlignment="Center" Margin="0,5,0,0" Checked="AutoLaunchAfterSync_Changed" Unchecked="AutoLaunchAfterSync_Changed"/>
+                                    <CheckBox Name="ForceStrictHashCheckCheckBox" Content="全ファイルのSHA256を検証する（時間がかかります）" Foreground="White" VerticalAlignment="Center" Margin="0,5,0,0" Checked="ForceStrictHashCheck_Changed" Unchecked="ForceStrictHashCheck_Changed"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                        <CheckBox Name="AutoSyncEnabledCheckBox" Content="導入済みパックを定期的に同期する（自動起動なし）" Foreground="White" VerticalAlignment="Center" Checked="AutoSyncEnabled_Changed" Unchecked="AutoSyncEnabled_Changed"/>
+                                        <TextBox Name="AutoSyncMinutesTextBox" Width="50" Height="26" Margin="10,0,5,0" TextChanged="AutoSyncMinutes_TextChanged" ToolTip="同期チェックの間隔(分)"/>
+                                        <TextBlock Text="分ごと" VerticalAlignment="Center" Foreground="#B9BBBE"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Grid>
+                </Grid>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header=" 📚 MODプレイ記録 " FontSize="16" FontWeight="Bold">
+                <local:ModHistoryView x:Name="ClientHistory"/>
+            </TabItem>
+            <TabItem Header=" パック構築 " FontSize="16" FontWeight="Bold">
+                <local:PackBuildView x:Name="PackBuilderView"/>
+            </TabItem>
+            <!-- ⚙️ ホスト タブ -->
+            <TabItem Header=" ⚙️ ホスト (配信・管理) " FontSize="16" FontWeight="Bold">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                <Grid MinWidth="990" MinHeight="735"
+                      Width="{Binding ViewportWidth, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
+                      Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
+                      TextElement.FontSize="14" TextElement.FontWeight="Normal">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Background="#2F3136" CornerRadius="8" Padding="15" Margin="0,0,0,15">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <WrapPanel Grid.Row="0" Orientation="Horizontal">
+                                <Button x:Name="StartServerButton" Content="配信開始" Width="100" Height="30" Background="#3BA55D" Click="StartServerButton_Click"/>
+                                <Button x:Name="StopServerButton" Content="配信停止" Width="100" Height="30" Background="#ED4245" IsEnabled="False" Click="StopServerButton_Click" Margin="10,0,10,0"/>
+                                <Button x:Name="PreflightCheckButton" Content="配信前チェック" Width="120" Height="30" Background="#4F545C" Click="PreflightCheckButton_Click" Margin="0,0,10,0"/>
+                                <Button Content="履歴" Width="60" Height="30" Background="#4F545C" Click="ShowHistoryButton_Click" Margin="0,0,10,0"/>
+                                <Button Content="クライアント履歴" Width="110" Height="30" Background="#4F545C" Click="ShowConnectedClientsButton_Click" Margin="0,0,10,0"/>
+                                <Button Content="🌐 サーバー状況" Width="110" Height="30" Background="#4F545C" Click="OpenStatusDashboard_Click" Margin="0,0,10,0" ToolTip="サーバー状況ダッシュボード(Minecraft_Server_Status)を標準ブラウザで開きます。URLは「🎮 クライアント」タブの「サーバー状況URL」欄の設定で、空なら接続先URLから作ります(このPC自身なら http://127.0.0.1:9080)"/>
+                                <TextBlock x:Name="HostStatusText" Text="停止中" VerticalAlignment="Center" FontWeight="Bold" Foreground="#ED4245"/>
+                            </WrapPanel>
+
+                            <StackPanel Grid.Row="1" HorizontalAlignment="Left" Orientation="Vertical" Margin="0,10,0,0">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,0,0,5">
+                                    <TextBlock Text="更新内容:" VerticalAlignment="Center" Foreground="#B9BBBE" Margin="0,0,5,0" Width="110"/>
+                                    <TextBox Name="AppUpdateChangelogTextBox" Width="220" Height="30" Margin="0,0,10,0" TextChanged="AppUpdateChangelog_Changed" ToolTip="更新内容を入力"/>
+                                    <TextBlock Text="ランチャー更新版 EXE:" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBox Name="AppUpdateFileTextBox" Width="220" IsReadOnly="True" Height="30" Margin="0,0,5,0"/>
+                                    <Button Content="選択" Width="40" Height="30" Background="#4F545C" Margin="0,0,10,0" Click="SelectAppUpdateButton_Click"/>
+                                    <TextBlock Text="Ver:" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBox Name="AppUpdateVersionTextBox" Width="48" Height="30" TextChanged="AppUpdateSetting_Changed"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                    <TextBlock Text="SHA256:" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBox Name="AppUpdateSha256TextBox" Width="600" FontFamily="Consolas" IsReadOnly="True" Height="30" ToolTip="更新EXE選択時に自動計算"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0">
+                                <TextBlock Text="告知板:" VerticalAlignment="Center" FontWeight="Bold" Foreground="LightGreen" Margin="0,0,5,0"/>
+                                <TextBox Name="AnnouncementTextBox" Width="330" Height="30" Margin="0,0,10,0" ToolTip="クライアントの「パック取得」時に新着が表示されます"/>
+                                <Button Content="告知を投稿" Width="90" Height="30" Background="#5865F2" Click="PostAnnouncementButton_Click" Margin="0,0,10,0"/>
+                                <Button Content="📁 レポートフォルダ" Width="140" Height="30" Background="#4F545C" Click="OpenReportsFolderButton_Click" ToolTip="受信したクラッシュ/エラーレポートの保存フォルダを開きます"/>
+                                <Button Content="MODプレイ記録の管理" Width="164" Height="30" Margin="10,0,0,0" Click="ManageModHistory_Click"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="1" Background="#2F3136" CornerRadius="8" Padding="15" Margin="0,0,0,15">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*"/>
+                                <ColumnDefinition Width="3*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <DockPanel Margin="0,0,15,0">
+                                <TextBlock Text="配信登録パック一覧" DockPanel.Dock="Top" FontWeight="Bold" Margin="0,0,0,10"/>
+                                <ListBox Name="SharedPacksListBox" Background="#202225" Foreground="White" BorderThickness="0" SelectionChanged="SharedPacksListBox_SelectionChanged">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="5">
+                                                <CheckBox IsChecked="{Binding IsSharing}" Margin="0,0,10,0" Click="OnSharingCheckboxClick"/>
+                                                <TextBlock Text="{Binding Name}" FontWeight="Bold" Width="120"/>
+                                                <TextBlock Text="{Binding MinecraftVersion}" Margin="10,0" Foreground="#B9BBBE"/>
+                                                <TextBlock Text="{Binding PackVersion, StringFormat=v{0}}" Foreground="LightGreen" FontWeight="Bold" Margin="0,0,10,0"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+
+                            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="パックの編集・登録" FontWeight="Bold" Margin="0,0,0,15"/>
+                                    <TextBlock Text="フォルダ指定" Margin="0,0,0,3" Foreground="#B9BBBE"/>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Button Content="参照" Width="60" Height="30" DockPanel.Dock="Right" Background="#4F545C" Click="SelectPackFolder_Click"/>
+                                        <Button Content="📁 開く" Width="70" Height="30" DockPanel.Dock="Right" Background="#4F545C" Margin="0,0,5,0" Click="OpenHostPackFolder_Click"/>
+                                        <TextBox Name="PackFolderTextBox" IsReadOnly="True" Margin="0,0,5,0" Height="30"/>
+                                    </DockPanel>
+
+                                    <TextBlock Text="表示名" Margin="0,0,0,3" Foreground="#B9BBBE"/>
+                                    <TextBox Name="PackNameTextBox" Margin="0,0,0,10" Height="30"/>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,5,0">
+                                            <TextBlock Text="MCバージョン" Margin="0,0,0,3" Foreground="#B9BBBE"/>
+                                            <ComboBox Name="McVersionComboBox" Height="30" SelectedValuePath="Content" SelectionChanged="OnHostConfigChanged">
+                                                <ComboBoxItem Content="1.21.1"/>
+                                                <ComboBoxItem Content="1.20.4"/>
+                                                <ComboBoxItem Content="1.20.1" IsSelected="True"/>
+                                                <ComboBoxItem Content="1.19.2"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Margin="5,0,0,0">
+                                            <TextBlock Text="ローダー種別" Margin="0,0,0,3" Foreground="#B9BBBE"/>
+                                            <ComboBox Name="LoaderTypeComboBox" Height="30" SelectedValuePath="Content" SelectionChanged="OnHostConfigChanged">
+                                                <ComboBoxItem Content="Fabric" IsSelected="True"/>
+                                                <ComboBoxItem Content="Forge"/>
+                                                <ComboBoxItem Content="NeoForge"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="ローダーバージョン" Margin="0,0,0,3" Foreground="#B9BBBE"/>
+                                    <ComboBox Name="LoaderVersionComboBox" IsEditable="True" Height="30" Margin="0,0,0,10"/>
+
+                                    <TextBlock Text="割り当てメモリ (GB)" Margin="0,0,0,3" Foreground="#B9BBBE"/>
+                                    <DockPanel Margin="0,0,0,20">
+                                        <TextBlock Text="{Binding ElementName=MemorySlider, Path=Value, StringFormat={}{0} GB}" Width="50" DockPanel.Dock="Right" TextAlignment="Right" FontWeight="Bold"/>
+                                        <Slider Name="MemorySlider" Minimum="2" Maximum="16" Value="4" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                                    </DockPanel>
+
+                                    <TextBlock Text="初回導入時だけ同期する設定パターン（改行または ; 区切り）" Foreground="#B9BBBE" Margin="0,0,0,3"/>
+                                    <TextBox Name="ConfigPatternsTextBox"
+                                             Height="100"
+                                             AcceptsReturn="True"
+                                             VerticalScrollBarVisibility="Auto"
+                                             Text="options.txt&#x0a;optionsof.txt&#x0a;optionsshaders.txt&#x0a;config/sodium-options.json&#x0a;config/embeddium-options.json&#x0a;config/rubidium-options.json&#x0a;config/iris.properties&#x0a;config/oculus.properties&#x0a;config/*keybind*&#x0a;config/controlling-client.toml"
+                                             ToolTip="一致した設定は初回導入時だけ配置し、それ以降は強制同期でも上書きしません。それ以外の config は常に同期します。config/** のような全体指定は使用できません。"
+                                             Margin="0,0,0,12"/>
+
+                                    <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Name="HostShowPackDetailsButton" Content="内容確認" Width="90" Height="30" Background="#4F545C" Margin="0,0,10,0" Click="HostShowPackDetailsButton_Click"/>
+                                        <Button Content="新規登録" Width="90" Height="30" Background="#3BA55D" Margin="0,0,10,0" Click="AddPack_Click"/>
+                                        <Button Content="変更の更新" Width="90" Height="30" Background="#A65C0A" Margin="0,0,10,0" Click="UpdatePack_Click"/>
+                                        <Button Content="削除" Width="60" Height="30" Background="#ED4245" Click="DeletePack_Click"/>
+                                    </WrapPanel>
+
+                                    <Border Background="#202225" CornerRadius="5" Padding="12" Margin="0,18,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="共有コード (ホスト指定 → クライアントが貼り付けて導入)" FontWeight="Bold" Margin="0,0,0,4"/>
+                                            <TextBlock Text="一覧で選択したパックの接続方式・URL・パックとバージョンをクリップボードにコピーします。クライアントは「🎮 クライアント」タブでそれを貼り付けるだけで、確認後にそのままダウンロードできます。"
+                                                     Foreground="#B9BBBE" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,8"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="接続方式:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <ComboBox Name="ShareCodeModeComboBox" Width="100" Height="28" Margin="0,0,10,0" ToolTip="Portholeは参加側のlocalhost、HamachiはこのPCの25.x.x.xになります">
+                                                    <ComboBoxItem Content="Porthole" Tag="Porthole"/>
+                                                    <ComboBoxItem Content="Hamachi" Tag="Hamachi"/>
+                                                </ComboBox>
+                                                <Button Name="CopyShareCodeButton"
+                                                        Content="📋 これを指定する"
+                                                        Width="150"
+                                                        Height="30"
+                                                        Background="#5865F2"
+                                                        Click="CopyShareCode_Click"
+                                                        ToolTip="配信一覧で選択中のパックのダウンロード情報をクリップボードへコピーします"/>
+                                            </StackPanel>
+                                            <TextBlock Name="ShareCodeResultText" Text="" Foreground="#B9BBBE" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Background="#202225" CornerRadius="5" Padding="12" Margin="0,18,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="便利・軽量化・最適化MODの自動導入" FontWeight="Bold" Margin="0,0,0,4"/>
+                                            <TextBlock Text="Distant Horizons は自動導入・パック同期から除外します。導入済みのファイルは残ります。"
+                                                       TextWrapping="Wrap" Foreground="#FFD28C" FontSize="12" Margin="0,0,0,4"/>
+                                            <TextBlock Text="Accelerated Rendering は全員のPCが OpenGL 4.6 に対応する場合のみ有効にしてください。"
+                                                       TextWrapping="Wrap" Foreground="#B9BBBE" FontSize="12" Margin="0,0,0,4"/>
+                                            <TextBlock Text="導入リストは全パック共通です。クライアント用は配信パックへ、サーバー用は下の専用フォルダへ導入します。未指定のサーバーには書き込みません。"
+                                                     Foreground="#B9BBBE" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,8"/>
+                                            <DockPanel Margin="0,0,0,8">
+                                                <Button Content="解除" Width="52" Height="28" DockPanel.Dock="Right" Background="#4F545C" Click="ClearServerFolder_Click"/>
+                                                <Button Content="サーバーを選択" Width="110" Height="28" DockPanel.Dock="Right" Margin="5,0" Click="SelectServerFolder_Click"/>
+                                                <TextBox Name="ServerFolderBox" IsReadOnly="True" Height="28" ToolTip="パック別のサーバールート。配信パックと同じMinecraft・ローダーのものを指定してください。"/>
+                                            </DockPanel>
+                                            <CheckBox Name="IncludeWaystonesBox" Margin="0,2,0,9" Foreground="White" Click="IncludeWaystones_Click"
+                                                      Content="このパックに Waystones を導入する（両方）" ToolTip="オフにしても既存のJARは削除しません。"/>
+                                            <DockPanel Margin="0,0,0,8">
+                                                <Button Content="既定候補を再追加" Width="136" Height="28" Background="#248467" Click="RecommendMods_Click"
+                                                        ToolTip="削除した最適化・軽量化と選択済みの便利系を再登録します。オフにしたものはそのままです。"/>
+                                                <Button Content="既存JARの対応先を検査" Width="188" Height="28" HorizontalAlignment="Right" Background="#454C5B" Click="AuditMods_Click"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,0,0,7">
+                                                <ComboBox Name="BasicKind" Width="130" Height="26" SelectedIndex="0" SelectionChanged="BasicKind_Changed">
+                                                    <ComboBoxItem Content="すべて"/>
+                                                    <ComboBoxItem Content="便利系"/>
+                                                    <ComboBoxItem Content="軽量化・最適化"/>
+                                                    <ComboBoxItem Content="手動追加"/>
+                                                </ComboBox>
+                                                <TextBlock Name="BasicModCount" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="#B9BBBE"/>
+                                            </DockPanel>
+                                            <ListBox Name="BasicModListBox"
+                                                     Height="220"
+                                                     Background="#1A1B1E"
+                                                     Foreground="White"
+                                                     BorderThickness="0"
+                                                     Margin="0,0,0,8">
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Orientation="Horizontal" Margin="3">
+                                                            <CheckBox IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" Click="OnBasicModCheckboxClick" ToolTip="有効"/>
+                                                            <TextBlock Text="{Binding Kind}" Width="52" Foreground="#98DDCA" FontSize="12"/>
+                                                            <TextBlock Text="{Binding DisplayName}" Width="164" TextTrimming="CharacterEllipsis" ToolTip="{Binding ModName}" FontWeight="Bold"/>
+                                                            <CheckBox Content="クライアント" Foreground="White" IsChecked="{Binding Client, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,14,0" Click="OnBasicModCheckboxClick"/>
+                                                            <CheckBox Content="サーバー" Foreground="White" IsChecked="{Binding Server, UpdateSourceTrigger=PropertyChanged}" Click="OnBasicModCheckboxClick"/>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </ListBox>
+                                            <DockPanel Margin="0,0,0,8">
+                                                <Button Content="削除" Width="52" Height="28" DockPanel.Dock="Right" Background="#ED4245" Click="RemoveBasicMod_Click" ToolTip="選択中の登録を削除します(パック内のjarはそのまま残ります)"/>
+                                                <Button Content="追加" Width="52" Height="28" DockPanel.Dock="Right" Background="#3BA55D" Margin="0,0,5,0" Click="AddBasicMod_Click"/>
+                                                <TextBox Name="NewModNameTextBox" Height="28" Margin="0,0,5,0" ToolTip="Mod名を入力 (例: sodium / lithium / embeddium / iris)"/>
+                                            </DockPanel>
+                                            <CheckBox Name="AutoImportBasicModsCheckBox"
+                                                      Content="パックの更新・新規登録時に自動導入"
+                                                      Foreground="White"
+                                                      Margin="0,0,0,8"
+                                                      Checked="AutoImportBasicMods_Changed"
+                                                      Unchecked="AutoImportBasicMods_Changed"/>
+                                            <Button Name="ImportBasicModsButton"
+                                                    Content="選択パックの指定先へ導入"
+                                                    Height="32"
+                                                    Background="#5865F2"
+                                                    Click="ImportBasicMods_Click"
+                                                    ToolTip="必須の前提MODも導入します。旧版は退避し、対応先不明・非対応のMODはスキップします。"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="2" Background="#2F3136" CornerRadius="8" Margin="0,0,0,-15">
+                        <Expander x:Name="HostMonitorExpander"
+                                  HorizontalContentAlignment="Stretch"
+                                  Expanded="HostMonitorExpander_Expanded"
+                                  Collapsed="HostMonitorExpander_Collapsed">
+                            <Expander.Header>
+                                <DockPanel Height="38" LastChildFill="True">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="15,0,12,0">
+                                        <TextBlock x:Name="HostMonitorSummaryText" Text="待機中" FontWeight="Bold" Foreground="#73D7FF" Margin="0,0,18,0"/>
+                                        <TextBlock x:Name="TotalUploadSpeedText" Text="総速度: 0 B/s" FontWeight="Bold" Foreground="Yellow"/>
+                                    </StackPanel>
+                                    <TextBlock Text="配信モニター" VerticalAlignment="Center" FontWeight="Bold" FontSize="14" Margin="8,0,0,0"/>
+                                </DockPanel>
+                            </Expander.Header>
+
+                            <TabControl x:Name="HostMonitorTabControl"
+                                        Height="210"
+                                        Margin="10,0,10,10"
+                                        Background="#36393F"
+                                        BorderThickness="0"
+                                        SelectionChanged="HostMonitorTabControl_SelectionChanged">
+                                <TabItem Header=" クライアント別進捗 ">
+                                    <Grid Background="#202225">
+                                        <ListView Name="ClientPackDownloadsListView" Background="#202225" Foreground="White" BorderThickness="0">
+                                            <ListView.View>
+                                                <GridView>
+                                                    <GridViewColumn Header="PC表示名" DisplayMemberBinding="{Binding ClientDisplay}" Width="110"/>
+                                                    <GridViewColumn Header="パック" DisplayMemberBinding="{Binding PackName}" Width="95"/>
+                                                    <GridViewColumn Header="状態" DisplayMemberBinding="{Binding StatusText}" Width="115"/>
+                                                    <GridViewColumn Header="処理中ファイル" Width="145">
+                                                        <GridViewColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding CurrentFileName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding CurrentFileName}"/>
+                                                            </DataTemplate>
+                                                        </GridViewColumn.CellTemplate>
+                                                    </GridViewColumn>
+                                                    <GridViewColumn Header="ファイル数" DisplayMemberBinding="{Binding FilesProgressText}" Width="70"/>
+                                                    <GridViewColumn Header="受信量" DisplayMemberBinding="{Binding BytesProgressText}" Width="145"/>
+                                                    <GridViewColumn Header="速度" DisplayMemberBinding="{Binding SpeedText}" Width="72"/>
+                                                    <GridViewColumn Header="工程進捗" Width="120">
+                                                        <GridViewColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <Grid Width="105" Height="18">
+                                                                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percentage}" Foreground="#5865F2" Background="#4F545C" BorderThickness="0"/>
+                                                                    <TextBlock Text="{Binding PercentageText}" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold" FontSize="12"/>
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </GridViewColumn.CellTemplate>
+                                                    </GridViewColumn>
+                                                </GridView>
+                                            </ListView.View>
+                                        </ListView>
+                                        <TextBlock x:Name="ClientPackDownloadsEmptyText"
+                                                   Text="同期中のクライアントはありません"
+                                                   Foreground="#B9BBBE"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   IsHitTestVisible="False"/>
+                                    </Grid>
+                                </TabItem>
+
+                                <TabItem Header=" ファイル詳細 ">
+                                    <Grid Background="#202225">
+                                        <ListView Name="ActiveDownloadsListView" Background="#202225" Foreground="White" BorderThickness="0">
+                                            <ListView.View>
+                                                <GridView>
+                                                    <GridViewColumn Header="PC表示名" DisplayMemberBinding="{Binding ClientDisplay}" Width="110"/>
+                                                    <GridViewColumn Header="パック" DisplayMemberBinding="{Binding PackName}" Width="95"/>
+                                                    <GridViewColumn Header="ファイル" Width="270">
+                                                        <GridViewColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FileName}"/>
+                                                            </DataTemplate>
+                                                        </GridViewColumn.CellTemplate>
+                                                    </GridViewColumn>
+                                                    <GridViewColumn Header="ファイル進捗" DisplayMemberBinding="{Binding ProgressText}" Width="145"/>
+                                                    <GridViewColumn Header="速度" DisplayMemberBinding="{Binding SpeedText}" Width="72"/>
+                                                    <GridViewColumn Header="状態" DisplayMemberBinding="{Binding StatusText}" Width="62"/>
+                                                    <GridViewColumn Header="進捗" Width="120">
+                                                        <GridViewColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <Grid Width="105" Height="18">
+                                                                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percentage}" Foreground="#3BA55D" Background="#4F545C" BorderThickness="0"/>
+                                                                    <TextBlock Text="{Binding PercentageText}" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold" FontSize="12"/>
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </GridViewColumn.CellTemplate>
+                                                    </GridViewColumn>
+                                                </GridView>
+                                            </ListView.View>
+                                        </ListView>
+                                        <TextBlock x:Name="ActiveDownloadsEmptyText"
+                                                   Text="転送中または直近に完了したファイルはありません"
+                                                   Foreground="#B9BBBE"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   IsHitTestVisible="False"/>
+                                    </Grid>
+                                </TabItem>
+
+                                <TabItem Header=" 通信ログ ">
+                                    <Grid Background="#202225">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="5">
+                                            <Button Content="コピー" Width="65" Height="26" Background="#4F545C" Margin="0,0,5,0" Click="CopyHostLogButton_Click"/>
+                                            <Button Content="クリア" Width="65" Height="26" Background="#4F545C" Click="ClearHostLogButton_Click"/>
+                                        </StackPanel>
+                                        <TextBox Name="HostResultTextBox"
+                                                 Grid.Row="1"
+                                                 IsReadOnly="True"
+                                                 AcceptsReturn="True"
+                                                 VerticalScrollBarVisibility="Auto"
+                                                 HorizontalScrollBarVisibility="Auto"
+                                                 FontFamily="Consolas"
+                                                 FontSize="12"
+                                                 Background="#202225"
+                                                 Foreground="#FF5DFF5D"
+                                                 BorderThickness="0"
+                                                 TextChanged="HostResultTextBox_TextChanged"/>
+                                    </Grid>
+                                </TabItem>
+                            </TabControl>
+                        </Expander>
+                    </Border>
+                </Grid>
+                </Grid>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <Grid Name="BusyOverlay" Background="#B2000000" Visibility="Collapsed">
+            <Border Background="#2F3136" Padding="26" Width="540" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="10" BorderBrush="#4F545C" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Name="BusyOverlayText" FontSize="18" FontWeight="Bold" Foreground="White" TextAlignment="Center" TextWrapping="Wrap"/>
+                    <TextBlock Name="BusyFileText" Foreground="#BAC3CF" FontSize="13" TextTrimming="CharacterEllipsis" TextAlignment="Center" Margin="0,8,0,0" ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}"/>
+                    <ProgressBar Name="BusyProgressBar" Height="12" Minimum="0" Maximum="100" Foreground="#7289FF" Background="#202225" BorderThickness="0" Margin="0,16,0,0"/>
+                    <TextBlock Name="BusyMetricsText" FontSize="14" Foreground="#E2E8F0" TextAlignment="Center" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,15,0,0">
+                        <Button Name="PauseSyncButton" Content="一時停止" Width="110" Height="30" Margin="0,0,10,0" Background="#A65C0A" Click="PauseSyncButton_Click" Visibility="Collapsed"/>
+                        <Button Name="CancelSyncButton" Content="キャンセル" Width="130" Height="30" Background="#ED4245" Click="CancelSyncButton_Click" Visibility="Collapsed"/>
+                        <Button Name="StopBasicMods" Content="残りのMOD導入を中止" Width="175" Height="30" Background="#B33F52" Click="StopBasicMods_Click" Visibility="Collapsed"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

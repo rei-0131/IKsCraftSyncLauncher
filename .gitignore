@@ -1,0 +1,13 @@
+*
+!*/
+!*.cs
+!*.xaml
+!*.csproj
+!*.pubxml
+!IKsCraftSyncLauncher.ico
+!README.md
+!.gitignore
+bin/
+obj/
+.vs/
+.agents/

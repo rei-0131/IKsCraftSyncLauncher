@@ -72,12 +72,13 @@ namespace IKsCraftSyncLauncher.Services
             string stagingRoot = Path.Combine(baseDirectory, $".java-runtime-install-{operationId}");
             string zipPath = Path.Combine(stagingRoot, "java.zip");
             string extractedDirectory = Path.Combine(stagingRoot, "extracted");
-            string downloadUrl = GetJavaDownloadUrl(javaMajorVersion);
 
             Directory.CreateDirectory(stagingRoot);
 
             try
             {
+                progress.Report(SyncProgressInfo.Stage($"Java {javaMajorVersion} の配布情報を取得中", "Java確認中"));
+                var (downloadUrl, checksum) = await ResolvePackageAsync(javaMajorVersion, cancellationToken);
                 await DownloadJavaArchiveAsync(
                     downloadUrl,
                     zipPath,
@@ -85,6 +86,8 @@ namespace IKsCraftSyncLauncher.Services
                     progress,
                     cancellationToken);
 
+                progress.Report(SyncProgressInfo.Stage("JavaのSHA-256を照合中", "Java確認中"));
+                await using var verified = await InstallerIntegrity.OpenVerifiedAsync(zipPath, checksum, cancellationToken);
                 await ExtractArchiveAsync(zipPath, extractedDirectory, progress, cancellationToken);
                 progress.Report(SyncProgressInfo.Stage($"Java {javaMajorVersion} の動作を確認中", "Java確認中"));
 
@@ -117,10 +120,26 @@ namespace IKsCraftSyncLauncher.Services
             }
         }
 
-        public static string GetJavaDownloadUrl(int javaMajorVersion)
+        internal static async Task<(string Url, string Checksum)> ResolvePackageAsync(int major, CancellationToken token)
         {
-            ValidateMajorVersion(javaMajorVersion);
-            return $"https://api.adoptium.net/v3/binary/latest/{javaMajorVersion}/ga/windows/x64/jre/hotspot/normal/eclipse?project=jdk";
+            ValidateMajorVersion(major);
+            string api = $"https://api.adoptium.net/v3/assets/latest/{major}/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse";
+            using var data = await BuildDownload.JsonAsync(HttpClient, api, token);
+            foreach (var release in data.RootElement.EnumerateArray())
+            {
+                var binary = release.GetProperty("binary");
+                if (release.GetProperty("version").GetProperty("major").GetInt32() != major ||
+                    binary.GetProperty("os").GetString() != "windows" || binary.GetProperty("architecture").GetString() != "x64" ||
+                    binary.GetProperty("image_type").GetString() != "jre") continue;
+                var package = binary.GetProperty("package");
+                string? link = package.GetProperty("link").GetString();
+                if (!Uri.TryCreate(link, UriKind.Absolute, out var uri) ||
+                    !uri.AbsoluteUri.StartsWith($"https://github.com/adoptium/temurin{major}-binaries/releases/download/", StringComparison.Ordinal) ||
+                    !uri.AbsolutePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
+                string? hash = package.TryGetProperty("checksum", out var checksum) ? checksum.GetString() : null;
+                return (uri.AbsoluteUri, InstallerIntegrity.Parse(hash, 64));
+            }
+            throw new InvalidDataException($"AdoptiumでJava {major}のWindows x64用JREと検証情報を確認できません。");
         }
 
         private static async Task DownloadJavaArchiveAsync(

@@ -664,6 +664,39 @@ namespace IKsCraftSyncLauncher
             dialog.ShowDialog();
         }
 
+        private void CopyHostId_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string id = ManifestTrust.Local.HostId();
+                System.Windows.Clipboard.SetText(id);
+                System.Windows.MessageBox.Show(this, $"署名IDをコピーしました。\n{id}\n\n本人確認のできる別の連絡手段で参加者に伝えてください。", "ホストの署名ID");
+            }
+            catch (Exception ex) { System.Windows.MessageBox.Show(this, ex.Message, "署名IDの取得に失敗しました"); }
+        }
+
+        private void RegisterHostId_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string url = HostConnectionService.NormalizeUrl(HostUrlTextBox.Text);
+                var trust = ManifestTrust.Local;
+                string? old = trust.RegisteredId(url);
+                string id = Microsoft.VisualBasic.Interaction.InputBox(
+                    $"接続先　{url}\n登録済み　{old ?? "なし"}\n\nホスト本人から別経路で受け取った64桁の署名IDを貼り付けてください。",
+                    "署名IDを登録").Trim().ToUpperInvariant();
+                if (id.Length == 0) return;
+                if (!ManifestTrust.IsId(id)) throw new ManifestTrustException("署名IDは64桁の16進数で入力してください。");
+                string warning = old != null && old != id ? $"以前の署名IDと異なります。変更理由をホスト本人に確認してください。\n旧　{old}\n\n" : "";
+                if (System.Windows.MessageBox.Show(this, $"{warning}このホストのMODはPC上でコードを実行できます。信頼して登録しますか？\n\n{url}\n{id}",
+                    "署名IDの確認", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                trust.Register(url, id);
+                HostUrlTextBox.Text = url;
+                ResultTextBox.Text += $"[接続] {url} の署名IDを登録しました。\n";
+            }
+            catch (Exception ex) { System.Windows.MessageBox.Show(this, ex.Message, "署名IDの登録に失敗しました"); }
+        }
+
         private async void StartServerButton_Click(object sender, RoutedEventArgs e)
         {
             SetBusy("配信前チェック中...");
@@ -1845,8 +1878,14 @@ namespace IKsCraftSyncLauncher
             SetBusy("共有パック情報を取得中...");
             BusyOverlay.Visibility = Visibility.Visible;
             SyncClient client = CreateSyncClient();
-            ModpackManifest? hostM = await client.GetManifestAsync(code.Url, code.PackName);
-            BusyOverlay.Visibility = Visibility.Collapsed;
+            ModpackManifest? hostM;
+            try { hostM = await client.GetManifestAsync(code.Url, code.PackName); }
+            catch (ManifestTrustException ex)
+            {
+                System.Windows.MessageBox.Show(ex.Message, "署名確認", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            finally { BusyOverlay.Visibility = Visibility.Collapsed; }
 
             if (hostM == null)
             {
@@ -2814,30 +2853,7 @@ namespace IKsCraftSyncLauncher
                     .Where(path => !PackSyncPolicy.IsInitialSyncOnly(path, hostM))
                     .ToList();
 
-                if (!_settings.ForceStrictHashCheck)
-                {
-                    var apiDiff = await client.GetDiffAsync(usedHostUrl, new DiffRequest
-                    {
-                        PackName = selectedPack,
-                        LocalPackVersion = localM.PackVersion,
-                        LocalFiles = lFilesQuery.ToList(),
-                        ActualFiles = actualLocalFiles,
-                        HasActualFileList = true
-                    });
-
-                    if (apiDiff != null)
-                    {
-                        long remainingDownloadBytes = EstimateDownloadBytes(hostM, folder, apiDiff.Added.Concat(apiDiff.Modified));
-                        return new
-                        {
-                            added = apiDiff.Added,
-                            mod = apiDiff.Modified,
-                            del = apiDiff.Deleted,
-                            totalDownloadSize = remainingDownloadBytes
-                        };
-                    }
-                }
-
+                // Compute differences from the authenticated manifest, never an unsigned /diff response.
                 var del = actualLocalFiles.Where(f => !hFiles.ContainsKey(f)).ToList();
                 var added = hFiles.Where(hf => !File.Exists(SyncClient.GetSafePath(folder, hf.Key))).Select(hf => hf.Key).ToList();
 
@@ -3683,6 +3699,7 @@ namespace IKsCraftSyncLauncher
             {
                 if (string.IsNullOrWhiteSpace(url)) continue;
                 if (string.Equals(url, primary, StringComparison.OrdinalIgnoreCase)) continue;
+                if (client.Trust.RegisteredId(primary) is not { } id || client.Trust.RegisteredId(url) != id) continue;
                 manifest = await client.GetManifestAsync(url, packName);
                 if (manifest != null)
                 {

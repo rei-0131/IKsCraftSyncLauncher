@@ -84,6 +84,7 @@ namespace IKsCraftSyncLauncher.Services
 
     public class HostServer : IDisposable, IAsyncDisposable
     {
+        internal ManifestTrust Trust { get; init; } = ManifestTrust.Local;
         internal ModDistribution Distribution { get; init; } = new(new ModMetadataService());
         private HttpListener? _listener;
         private volatile bool _isRunning;
@@ -681,6 +682,8 @@ namespace IKsCraftSyncLauncher.Services
                 }
                 else if (requestPath == "/manifest")
                 {
+                    string? challenge = req.Headers[ManifestTrust.ChallengeHeader];
+                    if (!ManifestTrust.IsId(challenge)) { res.StatusCode = 400; return; }
                     string? packName = req.QueryString["pack"]; LogRequest(req, $"パック '{packName}' の構成を要求されました。");
                     var pack = settings.SharedPacks.FirstOrDefault(p => p.Name == packName && p.IsSharing);
                     if (pack == null) { res.StatusCode = 404; return; }
@@ -689,7 +692,14 @@ namespace IKsCraftSyncLauncher.Services
                     if (content != null)
                     {
                         await Distribution.ResolveAsync(content.Manifest,pack.FolderPath,ModDistribution.Key,CancellationToken.None);
-                        await SendJsonResponseAsync(res, JsonSerializer.Serialize(content.Manifest));
+                        byte[] body = JsonSerializer.SerializeToUtf8Bytes(content.Manifest);
+                        var proof = Trust.Sign(challenge!, pack.Name, body);
+                        res.Headers[ManifestTrust.KeyHeader] = proof.PublicKey;
+                        res.Headers[ManifestTrust.SignatureHeader] = proof.Signature;
+                        res.Headers["Cache-Control"] = "no-store";
+                        res.ContentType = "application/json";
+                        res.ContentLength64 = body.Length;
+                        await res.OutputStream.WriteAsync(body);
                     }
                     else
                         res.StatusCode = 404;

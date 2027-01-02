@@ -19,6 +19,7 @@ namespace IKsCraftSyncLauncher.Services
         private static readonly HttpClient SharedHttpClient = new(new SocketsHttpHandler { AllowAutoRedirect=false, MaxConnectionsPerServer=12 })
             { MaxResponseContentBufferSize=48L*1024*1024 };
         private static readonly HttpClient DeliveryClient = new(new SocketsHttpHandler { AllowAutoRedirect=false, UseCookies=false, MaxConnectionsPerServer=8 });
+        internal ManifestTrust Trust { get; init; } = ManifestTrust.Local;
         internal HttpClient OfficialClient { get; init; } = DeliveryClient;
         internal bool ReuseInstalled { get; init; }
         public int ReusedJars { get; private set; }
@@ -89,17 +90,24 @@ namespace IKsCraftSyncLauncher.Services
                 using var request = new HttpRequestMessage(
                     HttpMethod.Get,
                     $"{hostUrl.TrimEnd('/')}/manifest?pack={Uri.EscapeDataString(packName)}");
+                string pin = Trust.RegisteredId(hostUrl) ?? throw new ManifestTrustException(
+                    "接続先の署名IDが未登録です。信頼できるホスト本人から別経路で受け取り、「署名IDを登録」で登録してください。");
+                string challenge = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                request.Headers.Add(ManifestTrust.ChallengeHeader, challenge);
                 AddRequestHeaders(request);
                 using HttpResponseMessage response = await _httpClient.SendAsync(request);
                 response.EnsureSuccessStatusCode();
-                string json = await response.Content.ReadAsStringAsync();
-                var manifest = JsonSerializer.Deserialize<ModpackManifest>(json)
+                byte[] body = await response.Content.ReadAsByteArrayAsync();
+                ManifestTrust.Verify(pin, challenge, packName, body,
+                    response.Headers.TryGetValues(ManifestTrust.KeyHeader, out var keys) ? string.Join(",", keys) : null,
+                    response.Headers.TryGetValues(ManifestTrust.SignatureHeader, out var signatures) ? string.Join(",", signatures) : null);
+                var manifest = JsonSerializer.Deserialize<ModpackManifest>(body)
                     ?? throw new InvalidDataException("ホストのmanifest応答が空です。");
                 ValidateManifest(manifest);
                 LastError = null;
                 return manifest;
             }
-            catch (Exception ex) when (!throwOnError)
+            catch (Exception ex) when (!throwOnError && ex is not ManifestTrustException)
             {
                 RecordError(ex);
                 return null;

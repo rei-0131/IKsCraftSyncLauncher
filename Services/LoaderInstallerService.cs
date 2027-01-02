@@ -173,7 +173,10 @@ namespace IKsCraftSyncLauncher.Services
 
             try
             {
+                Progress?.Report(Models.SyncProgressInfo.Stage($"{loaderName} のチェックサムを取得中", "ローダー確認中"));
+                string checksum = await InstallerIntegrity.LoaderChecksumAsync(HttpClient, downloadUrl, linkedSource.Token);
                 await DownloadInstallerAsync(downloadUrl, installerPath, linkedSource.Token);
+                await using var verified = await InstallerIntegrity.OpenVerifiedAsync(installerPath, checksum, linkedSource.Token);
                 linkedSource.Token.ThrowIfCancellationRequested();
                 Progress?.Report(Models.SyncProgressInfo.Stage($"{loaderName} インストーラーを実行中", "ローダー導入中"));
                 await RunProcessAsync(

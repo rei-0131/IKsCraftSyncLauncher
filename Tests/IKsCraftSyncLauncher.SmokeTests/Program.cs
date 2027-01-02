@@ -39,6 +39,8 @@ var tests = new List<(string Name, Func<Task> Run)>
     ("公式ランチャーの旧テスト構成を検出し再登録", BuildTests.TrialProfileAsync),
     ("ダッシュボードの追加と差分更新", BuildTests.DashboardAsync),
     ("manifest検証", TestManifestValidationAsync),
+    ("ホスト署名・改ざん拒否・リプレイ拒否", TestManifestTrustAsync),
+    ("Javaとローダーの検証失敗時に導入を拒否", TestInstallerIntegrityAsync),
     ("配布権限・手動取り込み・別パック再利用・再接続", DistributionTests.RunAsync),
     ("バージョン情報", TestVersionInformationAsync),
     ("MODプレイ記録・取り込み・比較・復元", ModHistoryTests.RunAsync),
@@ -65,13 +67,13 @@ if (args.Contains("--network", StringComparer.OrdinalIgnoreCase))
 {
     tests.Add(("未プレイMODを検索",OperationsTests.Live));
     tests.Add(("NeoForge公式Maven", TestNeoForgeMavenAsync));
-    tests.Add(("式配布API", TestJavaDownloadApiAsync));
+    tests.Add(("Adoptiumの配布情報と3種類のローダーの照合", TestJavaDownloadApiAsync));
     tests.Add(("軽量化Mod導入", TestModrinthImportAsync));
     tests.Add(("サーバー・クライアント別の実導入", ModTargetTests.NetworkAsync));
     tests.Add(("Draconic EvolutionとMekanism構成の前提解決・再試行", BuildTests.DependenciesAsync));
 }
 if (args.Contains("--java-install", StringComparer.OrdinalIgnoreCase))
-    tests.Add((" 21実導入", TestJavaInstallationAsync));
+    tests.Add(("Java 21実導入", TestJavaInstallationAsync));
 if (args.Contains("--builder-network", StringComparer.OrdinalIgnoreCase))
     tests.Add(("サーバー用インストーラーと互換性MOD", BuildTests.NetworkAsync));
 if (args.Contains("--catalog", StringComparer.OrdinalIgnoreCase))
@@ -689,8 +691,10 @@ static async Task TestHostHttpEndpointsAsync()
 
     var historyStore = new ModHistoryStore(Path.Combine(packRoot, ".craftsync-history"));
     using var fakeApi=new HttpClient(new DistributionTests.Fake());
+    var trust = new ManifestTrust(Path.Combine(packRoot, "credentials"));
+    trust.Register(hostUrl, trust.HostId());
     await using var server = new HostServer($"{hostUrl}/", settingsService, historyStore)
-        { Distribution=new(new ModMetadataService(fakeApi)),RequestDirectory=packRoot };
+        { Trust=trust, Distribution=new(new ModMetadataService(fakeApi)),RequestDirectory=packRoot };
     var reportReceived = new TaskCompletionSource<ClientReportEventArgs>(
         TaskCreationOptions.RunContinuationsAsynchronously);
     var progressReceived = new TaskCompletionSource<ClientSyncProgressEventArgs>(
@@ -731,7 +735,7 @@ static async Task TestHostHttpEndpointsAsync()
 
         var syncClient = new SyncClient(
             clientId: "smoke-client",
-            clientName: "SMOKE-PC");
+            clientName: "SMOKE-PC") { Trust = trust };
         await syncClient.ReportClientStatusAsync(hostUrl, new ClientStatusReport
         {
             ClientId = "smoke-client",
@@ -1073,16 +1077,98 @@ static async Task AssertUrlExistsAsync(HttpClient client, string url)
     Assert(response.IsSuccessStatusCode, $"公式の配布ファイルが見つかりません ({(int)response.StatusCode}): {url}");
 }
 
+static async Task TestManifestTrustAsync()
+{
+    var root = Directory.CreateTempSubdirectory("CraftTrust-");
+    try
+    {
+        var host = new ManifestTrust(root.CreateSubdirectory("host").FullName);
+        var client = new ManifestTrust(root.CreateSubdirectory("client").FullName);
+        string id = host.HostId();
+        const string url = "http://localhost:9123";
+        const string pack = "テスト";
+        try
+        {
+            await new SyncClient { Trust = client }.GetManifestAsync(url, pack);
+            throw new InvalidOperationException("未登録のホストを許可しました。");
+        }
+        catch (ManifestTrustException) { }
+        client.Register(url, id);
+        Assert(new ManifestTrust(Path.Combine(root.FullName,"host")).HostId() == id, "署名IDを永続化できません。");
+        Assert(client.RegisteredId(url + "/") == id && client.RegisteredId("http://localhost:9124") == null, "接続先の分離に失敗しました。");
+        Assert(PackSyncPolicy.PrivateFile("config/manifest-key.bin"), "秘密鍵を配布対象に含めています。");
+        string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        byte[] body = "{}"u8.ToArray();
+        var (key, signature) = host.Sign(nonce, pack, body);
+        ManifestTrust.Verify(id, nonce, pack, body, key, signature);
+        AssertThrows<ManifestTrustException>(() => ManifestTrust.Verify(id, nonce, pack, body, null, null));
+        AssertThrows<ManifestTrustException>(() => ManifestTrust.Verify(id, nonce, pack, body, key, "!"));
+        AssertThrows<ManifestTrustException>(() => ManifestTrust.Verify(id, nonce, pack, [1], key, signature));
+        AssertThrows<ManifestTrustException>(() => ManifestTrust.Verify(id, nonce, "Other", body, key, signature));
+        AssertThrows<ManifestTrustException>(() => ManifestTrust.Verify(id, new string('0',64), pack, body, key, signature));
+        AssertThrows<ManifestTrustException>(() => ManifestTrust.Verify(client.HostId(), nonce, pack, body, key, signature));
+    }
+    finally { root.Delete(true); }
+}
+
+static async Task TestInstallerIntegrityAsync()
+{
+    string path = Path.GetTempFileName();
+    try
+    {
+        byte[] data = "test archive"u8.ToArray();
+        await File.WriteAllBytesAsync(path, data);
+        string checksum = Convert.ToHexString(SHA256.HashData(data));
+        foreach (string valid in new[] { checksum.ToLowerInvariant(), Convert.ToHexString(SHA512.HashData(data)) })
+        {
+            await using var verified = await InstallerIntegrity.OpenVerifiedAsync(path, valid, default);
+            Assert(verified.Length == data.Length, "正しいファイルを確認できません。");
+        }
+        await File.AppendAllTextAsync(path, "modified");
+        await Reject(() => InstallerIntegrity.OpenVerifiedAsync(path, checksum, default));
+        AssertThrows<InvalidDataException>(() => InstallerIntegrity.Parse(null, 64));
+        AssertThrows<InvalidDataException>(() => InstallerIntegrity.Parse(new string('g', 64), 64));
+        const string url = "https://maven.fabricmc.net/net/fabricmc/test.jar";
+        using var missing = new HttpClient(new ChecksumHandler(null, null));
+        await Reject(() => InstallerIntegrity.LoaderChecksumAsync(missing, url, default));
+        using var malformed = new HttpClient(new ChecksumHandler("invalid", checksum));
+        await Reject(() => InstallerIntegrity.LoaderChecksumAsync(malformed, url, default));
+        using var fallback = new HttpClient(new ChecksumHandler(null, checksum));
+        Assert(await InstallerIntegrity.LoaderChecksumAsync(fallback, url, default) == checksum, "SHA-256への切替に失敗しました。");
+    }
+    finally { File.Delete(path); }
+
+    static async Task Reject(Func<Task> action)
+    {
+        try { await action(); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidOperationException("検証失敗を無視しました。");
+    }
+}
+
 static async Task TestJavaDownloadApiAsync()
 {
-    Assert(JavaService.GetJavaDownloadUrl(17).Contains("/17/ga/windows/x64/jre/hotspot/normal/eclipse", StringComparison.Ordinal),
-        "Java 17のダウンロードURLが正しくありません。");
-    Assert(JavaService.GetJavaDownloadUrl(21).Contains("/21/ga/windows/x64/jre/hotspot/normal/eclipse", StringComparison.Ordinal),
-        "Java 21のダウンロードURLが正しくありません。");
-
-    using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-    await AssertUrlExistsAsync(client, JavaService.GetJavaDownloadUrl(17));
-    await AssertUrlExistsAsync(client, JavaService.GetJavaDownloadUrl(21));
+    using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+    foreach (int major in new[] { 17, 21 })
+    {
+        var package = await JavaService.ResolvePackageAsync(major, CancellationToken.None);
+        Assert(package.Checksum.Length == 64, "JavaのSHA-256がありません。");
+        await AssertUrlExistsAsync(client, package.Url);
+    }
+    string path = Path.GetTempFileName();
+    try
+    {
+        foreach (string url in new[] {
+            "https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.0.1/fabric-installer-1.0.1.jar",
+            "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar",
+            LoaderInstallerService.GetNeoForgeInstallerUrl("1.21.1", "21.1.172") })
+        {
+            string expected = await InstallerIntegrity.LoaderChecksumAsync(client, url, CancellationToken.None);
+            await File.WriteAllBytesAsync(path, await client.GetByteArrayAsync(url));
+            await using var verified = await InstallerIntegrity.OpenVerifiedAsync(path, expected, CancellationToken.None);
+        }
+    }
+    finally { File.Delete(path); }
 }
 
 static async Task TestJavaInstallationAsync()
@@ -1267,6 +1353,16 @@ static void AssertThrows<TException>(Action action) where TException : Exception
     }
 
     throw new InvalidOperationException($"{typeof(TException).Name} が発生しませんでした。");
+}
+
+sealed class ChecksumHandler(string? sha512, string? sha256) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        string? value = request.RequestUri!.AbsolutePath.EndsWith(".sha512") ? sha512 : sha256;
+        return Task.FromResult(value == null ? new HttpResponseMessage(HttpStatusCode.NotFound) :
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(value) });
+    }
 }
 
 sealed class ProgressRecorder : IProgress<SyncProgressInfo>

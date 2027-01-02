@@ -2,6 +2,20 @@
 
 IKsCraftSyncLauncher is a Windows application for managing Minecraft Java Edition modpacks for a private multiplayer group. It helps a host prepare the server and client from one modpack and keeps players on the same pack version.
 
+## v4.5.0 配信情報の署名とインストーラーの検証
+
+**ホストと参加者の両方を v4.5.0 以降に更新してください。信頼できるホストにだけ接続してください。** ホストが選んだ MOD は参加者の PC でコードを実行できます。署名は MOD 自体の安全性を保証しません。
+
+1. ホストは配信画面の「署名IDをコピー」を押し、本人確認ができる別の連絡手段で参加者に伝えます。
+2. 参加者は接続先 URL を入力し、「署名IDを登録」で受け取った64桁の ID を貼り付け、接続先と ID を確認します。共有コードだけでは登録されません。
+3. 通常どおりパックを選んで同期します。接続先ごとに初回登録が必要です。ホストの PC や Windows アカウントの変更などで ID が変わった場合は、理由と新しい ID を本人に確認してから再登録してください。
+
+ホストの署名鍵は Windows のユーザーごとに生成し、DPAPI で保護します。署名IDは公開鍵の SHA-256 です。クライアントは要求ごとの乱数、パック名、manifest 本文に対する ECDSA P-256 署名を確認します。未登録、署名なし、不一致の場合は同期を中止します。通信失敗時の自動切替先も同じ ID の登録済み URL に限ります。
+
+HTTP の通信内容は暗号化されません。パック一覧や診断ログなどは manifest 署名の対象外です。接続先を限定し、暗号化されたトンネルを併用してください。
+
+新規取得する Java は Adoptium の配布情報にある SHA-256 と展開前に照合します。Forge・NeoForge・Fabric のインストーラーは、実行前に公式 Maven の SHA-512 と照合します。SHA-512 が HTTP 404 の場合のみ SHA-256 を使います。検証情報を取得できない場合や一致しない場合は導入を中止します。既存の Java は再検証しません。
+
 ## v4.4.2
 
 パックの起動準備時に、配信 URL のホスト名または IP をマルチプレイの「IKs」に登録します。既存の iks は更新し、他の登録は維持します。servers.dat は同期の対象外です。

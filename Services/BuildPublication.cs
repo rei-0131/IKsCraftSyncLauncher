@@ -22,6 +22,7 @@ public static class BuildPublication
         manifest.MinecraftVersion = r.Minecraft;
         manifest.Loader = r.LoaderId;
         manifest.AllocatedMemoryGb = r.ClientMemory;
+        manifest.Changes=RevisionTools.Changes(RevisionTools.Load(r.Client),manifest);
         SyncClient.ValidateManifest(manifest);
         var scan = new ScannedPack(r.Name) { Loader = r.Loader, Minecraft = r.Minecraft, LoaderVersion = r.Version };
         var hashes = new HashSet<string>();
@@ -43,7 +44,11 @@ public static class BuildPublication
             }
         }
         if (scan.Count == 0) throw new InvalidDataException("登録する MOD がありません。");
+        if(!Directory.Exists(r.Server) && Directory.Exists(r.Existing))
+            RevisionTools.Backup(r.Existing,token,r.Base);
         PackBuilder.PreserveServer(draft,token);
+        RevisionTools.KeepVerified(draft,token);
+        File.WriteAllText(Path.Combine(draft.Directory,"verified.json"),JsonSerializer.Serialize(new {Verified=DateTime.UtcNow, r.Minecraft,r.LoaderId,Mods=scan.Jars.Select(j=>j.File)}));
         File.WriteAllText(Path.Combine(draft.Client,"manifest_host.json"),JsonSerializer.Serialize(manifest));
         File.WriteAllText(Path.Combine(draft.Directory,"routes.json"),JsonSerializer.Serialize(draft.Routes));
         File.WriteAllLines(Path.Combine(draft.Directory,"report.txt"),draft.Warnings.Concat(draft.Repairs));

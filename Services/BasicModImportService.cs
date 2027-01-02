@@ -158,7 +158,7 @@ namespace IKsCraftSyncLauncher.Services
                     backups.Push((file, destination));
                     moved.Add(fileName);
                 }
-                if (tempPath != null) File.Move(tempPath, Path.Combine(modsFolder, keepFileName));
+                if (tempPath != null) { PackAudit.Inspect(tempPath); File.Move(tempPath, Path.Combine(modsFolder, keepFileName)); }
             }
             catch
             {

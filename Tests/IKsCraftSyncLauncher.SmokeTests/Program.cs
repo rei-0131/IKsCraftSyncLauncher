@@ -22,6 +22,11 @@ if (args is ["-Xms16G", .., "nogui"])
 
 var tests = new List<(string Name, Func<Task> Run)>
 {
+    ("運用ツールの依存関係・JAR検査・世代保管・参加準備", OperationsTests.Revisions),
+    ("ダッシュボード統計・クラッシュ通知・署名検証", OperationsTests.Monitor),
+    ("プレイ記録・おすすめ・日本語パック・解決履歴",OperationsTests.History),
+    ("クラッシュ診断・latest.log・個人情報保護・容量制限",CrashReportTests.Capture),
+    ("マルチサーバーの登録と変更、一覧保護",ServerListTests.RunAsync),
     ("パック名と保存先", TestPackPathsAsync),
     ("構築画面", BuildTests.ViewAsync),
     ("一時サーバーの隔離・自動停止・ログ保持", BuildTests.ServerTrialAsync),
@@ -58,6 +63,7 @@ var tests = new List<(string Name, Func<Task> Run)>
 };
 if (args.Contains("--network", StringComparer.OrdinalIgnoreCase))
 {
+    tests.Add(("未プレイMODを検索",OperationsTests.Live));
     tests.Add(("NeoForge公式Maven", TestNeoForgeMavenAsync));
     tests.Add(("式配布API", TestJavaDownloadApiAsync));
     tests.Add(("軽量化Mod導入", TestModrinthImportAsync));
@@ -684,7 +690,7 @@ static async Task TestHostHttpEndpointsAsync()
     var historyStore = new ModHistoryStore(Path.Combine(packRoot, ".craftsync-history"));
     using var fakeApi=new HttpClient(new DistributionTests.Fake());
     await using var server = new HostServer($"{hostUrl}/", settingsService, historyStore)
-        { Distribution=new(new ModMetadataService(fakeApi)) };
+        { Distribution=new(new ModMetadataService(fakeApi)),RequestDirectory=packRoot };
     var reportReceived = new TaskCompletionSource<ClientReportEventArgs>(
         TaskCreationOptions.RunContinuationsAsynchronously);
     var progressReceived = new TaskCompletionSource<ClientSyncProgressEventArgs>(
@@ -698,6 +704,13 @@ static async Task TestHostHttpEndpointsAsync()
     {
         server.Start();
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using(var post=new HttpRequestMessage(HttpMethod.Post,hostUrl+"/mod-request"))
+        {
+            post.Headers.Add("X-CraftSync-Action","request");
+            post.Content=new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(new Discovery.Request(DateTime.UtcNow,"Test","https://modrinth.com/mod/jei")));
+            using var result=await client.SendAsync(post);
+            Assert((int)result.StatusCode==201 && Discovery.Read(packRoot).Single().From=="Test","リクエスト受信");
+        }
         var history = new ModHistory();
         await File.WriteAllTextAsync(Path.Combine(packRoot,"mods","served.jar"),"history fixture");
         history.Import(ModHistoryScanner.Scan(packRoot));
@@ -844,6 +857,7 @@ static async Task TestHostHttpEndpointsAsync()
         Assert(receipt.HostName == Environment.MachineName,"受領票のホストPC名が一致しません。");
         Assert(!string.IsNullOrWhiteSpace(receipt.HostIp),"受領票のホストIPがありません。");
 
+        await CrashReportTests.Send(server,hostUrl,packRoot);
         var progress = new ClientSyncProgressReport
         {
             SessionId = "smoke-session",
@@ -924,7 +938,7 @@ static async Task TestProgressAsync()
         var manifest = new ModpackManifest { AllocatedMemoryGb = 4 };
         foreach (var name in new[] { "first.jar", "second.jar" })
         {
-            byte[] bytes = Encoding.UTF8.GetBytes(name);
+            byte[] bytes = OperationsTests.Zip(name);
             string path = Path.Combine(staging.FullName, name);
             await File.WriteAllBytesAsync(path, bytes);
             manifest.Files.Add(new FileEntry { Path = $"mods/{name}", Size = bytes.Length, Hash = Sha256(bytes) });
@@ -960,8 +974,8 @@ static async Task TestSyncCommitRollbackAsync()
 
     byte[] oldFirst = "old-first"u8.ToArray();
     byte[] oldSecond = "old-second"u8.ToArray();
-    byte[] newFirst = "new-first-content"u8.ToArray();
-    byte[] newSecond = "new-second-content"u8.ToArray();
+    byte[] newFirst = OperationsTests.Zip("first");
+    byte[] newSecond = OperationsTests.Zip("second");
     string firstPath = Path.Combine(mods, "first.jar");
     string secondPath = Path.Combine(mods, "second.jar");
 

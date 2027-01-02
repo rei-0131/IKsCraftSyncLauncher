@@ -108,7 +108,7 @@ public partial class PackBuildView : System.Windows.Controls.UserControl
         JavaPath.Text = r.Java;
         ModGrid.ItemsSource = null;
         LogBox.Clear();
-        Backups.ItemsSource = r.Base == "" ? Array.Empty<string>() : BuildFiles.Backups(r).Select(Path.GetFileName).ToArray();
+        Backups.ItemsSource = r.Base == "" ? Array.Empty<string>() : (File.Exists(Path.Combine(r.Live,"verified-files.json"))?new[]{RevisionTools.VerifiedLabel}:Array.Empty<string>()).Concat(BuildFiles.Backups(r).Select(Path.GetFileName)).ToArray();
         Backups.SelectedIndex = 0;
         Summary.Text = "解析後に、配信・サーバーへの配置を変更できます。";
         Status.Text = "元パックと生成先を選択してください。公開承認まで配信には反映されません。";
@@ -177,6 +177,13 @@ public partial class PackBuildView : System.Windows.Controls.UserControl
             string context = $"{PackName.Text}   Minecraft {Mc.Text} / {Loader.Text} {LoaderVer.Text}\n{Status.Text}";
             string history = LogBox.Text;
             _failure = await Task.Run(()=>BuildDiagnostics.Create(title,context,ex,history));
+            try
+            {
+                PackAudit.Learn(_store.DataDirectory,_failure.Log);
+                var previous=RevisionTools.Remember(_store.DataDirectory,_failure.Cause,"",false);
+                if(previous!="") _failure=_failure with { Advice=_failure.Advice+"\n前回の対処  "+previous };
+            }
+            catch(IOException) { }
             Log("停止  " + _failure.Cause + "\n" + _failure.Advice);
             Status.Text = "処理を停止しました。「前回のエラー」で原因とログを確認できます。";
             LastFailure.IsEnabled = true;
@@ -326,6 +333,7 @@ public partial class PackBuildView : System.Windows.Controls.UserControl
         _current = recipe;
         _signature = JsonSerializer.Serialize(recipe);
         Filter_Click(sender,e);
+        foreach(var warning in PackAudit.Warnings(_rows)) Log("注意  "+warning);
         Summary.Text = $"全 {_rows.Count} 件   初回 {_rows.Count(m=>m.Played=="初回")} 件   互換候補 {_rows.Count(m=>m.Route is BuildAnalyzer.Legacy or BuildAnalyzer.Sinytra)} 件   除外 {_rows.Count(m=>!m.Client && !m.Server)} 件";
         foreach (var m in _rows.Where(m=>m.Route!=BuildAnalyzer.Normal || m.Needs.Count>0))
             Log($"{m.Name}  {m.Route}  {string.Join(", ",m.Needs.Select(n=>n.Id+" "+n.Range).Distinct())}");
@@ -340,6 +348,11 @@ public partial class PackBuildView : System.Windows.Controls.UserControl
     async void Build_Click(object sender,RoutedEventArgs e) => await Run("構築中",token=>StartAsync(null,token));
     async void Restore_Click(object sender,RoutedEventArgs e) => await Run("復元準備中",async token =>
     {
+        if(Backups.SelectedItem?.ToString()==RevisionTools.VerifiedLabel)
+        {
+            if(Ask("現在のワールドと設定を維持し、最後の公開テスト時の MOD 構成を再テストしますか？")) await StartAsync(_current.Live,token);
+            return;
+        }
         var folder = BuildFiles.Backups(_current).Single(p=>Path.GetFileName(p) == Backups.SelectedItem?.ToString());
         if (Ask("選択した世代のワールドも復元対象です。公開承認前に再テストしますか？")) await StartAsync(folder,token);
     });
@@ -408,10 +421,16 @@ public partial class PackBuildView : System.Windows.Controls.UserControl
         var register = Register.IsChecked == true;
         SaveOptions();
         if (draft.Warnings.Count > 0) Log(string.Join("\n",draft.Warnings));
+        var risk=await Task.Run(()=>RevisionTools.Risk(Directory.Exists(recipe.Server)?recipe.Server:recipe.Existing,draft.Server,token),token);
+        if(risk!="")
+        {
+            Log(risk);
+            if(!Ask("既存ワールドからブロックや地形が失われる可能性があります。\n"+string.Join("\n",risk.Split('\n').Take(12))+"\n更新前の世代を保管して続行しますか？")) return;
+        }
         if (!Ask($"{recipe.Name}  {recipe.Minecraft} / {recipe.LoaderId}\nサーバー・クライアント起動確認済み\n" +
             $"注意 {draft.Warnings.Count} 件  修正 {draft.Repairs.Count} 件\n" +
             string.Join("\n",draft.Warnings.Concat(draft.Repairs).Take(7)) +
-            (draft.Restored ? "\nワールドも選択した世代に戻ります。" : "") +
+            (draft.ModsOnly ? "\nワールドを維持し MOD を復元します。" : draft.Restored ? "\nワールドも選択した世代に戻ります。" : "") +
             (register ? "\nダッシュボードの起動先も登録・更新します。" : "\nダッシュボード登録なし") +
             "\n配信パックとプレイ記録を更新しますか？")) return;
         var prior = _settings.SharedPacks.FirstOrDefault(p=>p.Id == recipe.Id);
@@ -463,6 +482,7 @@ public partial class PackBuildView : System.Windows.Controls.UserControl
             Recipes.ItemsSource = oldRecipes;
             throw;
         }
+        if(_settings.DiscordEnabled) _=ServerWatch.NotifyAsync($"パック公開  {recipe.Name} v{share.PackVersion}");
         _noticed.Remove(recipe.Id);
         Recipes.ItemsSource = null;
         Recipes.ItemsSource = Options.Recipes;

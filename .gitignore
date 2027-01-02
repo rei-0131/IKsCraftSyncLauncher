@@ -11,3 +11,4 @@ bin/
 obj/
 .vs/
 .agents/
+!/Sign-Release.ps1

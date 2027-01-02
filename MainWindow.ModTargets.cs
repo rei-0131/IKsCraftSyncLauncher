@@ -107,6 +107,7 @@ public partial class MainWindow
                         continue;
                     }
                     CheckServerFolder(server, packFolder);
+                    await Task.Run(()=>RevisionTools.Backup(server,token),token);
                 }
                 results.AddRange(await Task.Run(() => installer.ImportAsync(target == ModTarget.Client ? packFolder : server,
                     minecraftVersion, loaderType, names, new UiProgress(this), token, target, loaderVersion)));

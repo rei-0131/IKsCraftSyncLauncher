@@ -70,7 +70,7 @@ namespace IKsCraftSyncLauncher.Services
             var path=NormalizePath(relative).ToLowerInvariant();
             string name=path[(path.LastIndexOf('/')+1)..];
             return name is ".env" or "credentials.json" or "secrets.json" or "launcher_accounts.json" or
-                "accounts.json" or "id_rsa" or "id_ed25519" or "curseforge.bin" or "server.properties" ||
+                "accounts.json" or "id_rsa" or "id_ed25519" or "curseforge.bin" or "discord.bin" or "update-key.bin" or "server.properties" ||
                 name.StartsWith(".env.") || path.Contains("/secrets/") || path.Contains("/.git/") ||
                 System.IO.Path.GetExtension(name) is ".key" or ".pem" or ".pfx" or ".p12" or ".jks";
         }
@@ -78,8 +78,7 @@ namespace IKsCraftSyncLauncher.Services
         public static bool IsAlwaysManagedPath(string relativePath)
         {
             string normalized = NormalizePath(relativePath).TrimStart('/');
-            return normalized.Equals("servers.dat", StringComparison.OrdinalIgnoreCase) ||
-                   Folders.Any(dir => dir != "config" && normalized.StartsWith(dir + "/", StringComparison.OrdinalIgnoreCase));
+            return Folders.Any(dir => dir != "config" && normalized.StartsWith(dir + "/", StringComparison.OrdinalIgnoreCase));
         }
 
         public static IEnumerable<FileEntry> GetManagedFiles(ModpackManifest manifest) =>

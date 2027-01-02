@@ -67,6 +67,25 @@ static class BuildTests
                     win.Close();
                 }
                 sources.Close();
+                var ops=new IKsCraftSyncLauncher.MainWindow(new AppSettings(),new SettingsService());
+                var area=(System.Windows.FrameworkElement)ops.Content;
+                for(int index=0;index<9;index++)
+                {
+                    ops.OpsNav.SelectedIndex=index;
+                    area.Measure(new(1024,710));area.Arrange(new(0,0,1024,710));area.UpdateLayout();
+                    Assert(ops.OpsTitle.Text.Length>0 && ops.OpsReport.ActualHeight>35,"運用画面 "+index);
+                    if(index==4 && Environment.GetEnvironmentVariable("CRAFTSYNC_OPS_PREVIEW") is string dest)
+                    {
+                        area.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                        area.UpdateLayout();
+                        var image=new System.Windows.Media.Imaging.RenderTargetBitmap(1024,710,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+                        image.Render(area);
+                        var save=new System.Windows.Media.Imaging.PngBitmapEncoder();
+                        save.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                        using var stream=File.Create(dest);save.Save(stream);
+                    }
+                }
+                ops.Close();
                 view.Shutdown();
                 result.SetResult();
             }
@@ -138,6 +157,11 @@ static class BuildTests
                 Directory.CreateDirectory(Path.Combine(r.Server,"world"));
                 File.WriteAllText(Path.Combine(r.Server,"world","level.dat"),"kept");
             }
+            var trial=new BuildDraft(r,Path.Combine(r.Base,"Drafts","verify"));
+            File.WriteAllText(Path.Combine(r.Client,"mods","extra.jar"),"test");
+            RevisionTools.RestoreVerified(trial,default);
+            Assert(!File.Exists(Path.Combine(trial.Client,"mods","extra.jar")) && File.Exists(Path.Combine(trial.Client,"mods","demo.jar")) &&
+                File.ReadAllText(Path.Combine(trial.Server,"world","level.dat"))=="kept","MOD構成のみ復元");
             Assert(templateStamp == BuildFiles.Inventory(template) && BuildFiles.Difference(r,BuildFiles.Snapshot(r.Source)) == "","入力不変");
             File.WriteAllText(Path.Combine(r.Source,"mods","added.jar"),"new");
             Assert(BuildFiles.Difference(r,BuildFiles.Snapshot(r.Source)).Contains("added.jar"),"変更通知");
@@ -165,6 +189,10 @@ static class BuildTests
             Assert(File.ReadAllText(Path.Combine(work,"logs","latest.log"))=="stopped","自動停止");
             Assert(!Directory.Exists(Path.Combine(work,"mods")) && File.Exists(Path.Combine(draft.Server,"mods","sample.jar")),"テスト用データの整理");
             Assert(File.ReadAllText(Path.Combine(draft.Server,"custom-world","level.dat"))=="original","既存ワールドに影響なし");
+            var noisy=Path.Combine(draft.Server,"mods","other.jar");
+            Jar(noisy,"fabric.mod.json","{\"id\":\"other\"}");
+            var isolated=await PackAudit.Isolate(draft,exe,_=>{},timeout.Token);
+            Assert(isolated.Contains("other.jar") && File.Exists(noisy),"隔離テストで構成を壊さない");
         }
         finally { temp.Delete(true); }
     }

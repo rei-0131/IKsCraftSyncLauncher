@@ -648,6 +648,51 @@
                 </Grid>
                 </ScrollViewer>
             </TabItem>
+            <TabItem Header=" 運用ツール " FontSize="16" FontWeight="Bold" Name="OperationsTab">
+              <Grid Background="#191D24" Margin="0" Loaded="OpsLoaded" TextElement.FontSize="14" TextElement.FontWeight="Normal">
+               <Grid.ColumnDefinitions><ColumnDefinition Width="172"/><ColumnDefinition/></Grid.ColumnDefinitions>
+               <Border Background="#222933" Padding="10,20">
+                <StackPanel>
+                 <TextBlock Text="CRAFTSYNC    /    4.4.2" Foreground="#7EE1CC" FontSize="12" FontWeight="Bold" Margin="10,0,0,20"/>
+                 <ListBox x:Name="OpsNav" Background="Transparent" BorderThickness="0" SelectionChanged="OpsPage" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                  <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+                   <Setter Property="Foreground" Value="#D4DEED"/><Setter Property="Background" Value="Transparent"/>
+                   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                    <Border Margin="0,2" Padding="10,12" Background="{TemplateBinding Background}" CornerRadius="6"><ContentPresenter/></Border>
+                   </ControlTemplate></Setter.Value></Setter>
+                   <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#343F51"/></Trigger>
+                    <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#285A57"/><Setter Property="Foreground" Value="White"/></Trigger>
+                   </Style.Triggers>
+                  </Style></ListBox.ItemContainerStyle>
+                 </ListBox>
+                </StackPanel>
+               </Border>
+               <Grid Grid.Column="1" Margin="20,16">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <StackPanel x:Name="OpsControls">
+                 <TextBlock x:Name="OpsTitle" FontSize="22" FontWeight="Bold" Foreground="White"/>
+                 <TextBlock x:Name="OpsHint" Foreground="#C0CDDE" Margin="0,6,0,12" TextWrapping="Wrap"/>
+                 <DockPanel x:Name="OpsLocation" Margin="0,0,0,8">
+                  <Button DockPanel.Dock="Right" Width="86" Background="#40516D" Margin="8,0,0,0" Content="参照…" Click="OpsBrowse"/>
+                  <ComboBox IsEditable="True" Name="OpsPath" Height="32" ToolTip="パックのルートフォルダ（mods の親）"/>
+                 </DockPanel>
+                 <StackPanel Name="OpsFields"/>
+                 <WrapPanel Name="OpsActions" Margin="0,0,0,5"/>
+                </StackPanel>
+                <Grid Grid.Row="1">
+                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                 <Canvas Name="OpsChart" Height="154" Background="#222D3B" Visibility="Collapsed" ClipToBounds="True"/>
+                 <TextBox Grid.Row="1" Name="OpsReport" Padding="12" VerticalContentAlignment="Top" FontSize="14" Foreground="#D9E4F3" Background="#10161E" BorderThickness="0" VerticalScrollBarVisibility="Auto" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"/>
+                </Grid>
+                <DockPanel Grid.Row="2" Margin="0,10,0,0">
+                 <Button DockPanel.Dock="Right" Content="コピー" Width="78" Height="30" Background="#3B4C64" Click="OpsCopy"/>
+                 <Button DockPanel.Dock="Right" Content="中止" Name="OpsStop" Width="64" IsEnabled="False" Background="#97404C" Margin="0,0,8,0" Click="OpsCancel"/>
+                 <TextBlock Name="OpsState" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#7EE1CC"/>
+                </DockPanel>
+               </Grid>
+              </Grid>
+            </TabItem>
         </TabControl>
 
         <Grid Name="BusyOverlay" Background="#B2000000" Visibility="Collapsed">

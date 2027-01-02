@@ -14,7 +14,7 @@ public sealed class PackBuilder(BuildPreferences options, ModrinthService api, A
         string? restore = null)
     {
         BuildFiles.Validate(r,options.Template,restore != null);
-        if (restore != null && !BuildFiles.Backups(r).Contains(restore))
+        if (restore != null && restore!=r.Live && !BuildFiles.Backups(r).Contains(restore))
             throw new InvalidDataException("復元元が無効です。");
         if (restore == null && BuildFiles.Difference(r,BuildFiles.Snapshot(r.Source,token)) != "")
             throw new InvalidOperationException("解析後に元パックが変更されました。再解析してください。");
@@ -29,8 +29,16 @@ public sealed class PackBuilder(BuildPreferences options, ModrinthService api, A
         log("作業先  " + root);
         if (restore != null)
         {
-            BuildFiles.CopyTree(Path.Combine(restore,"Client"), draft.Client,token);
-            BuildFiles.CopyTree(Path.Combine(restore,"Server"),draft.Server,token);
+            if(restore==r.Live)
+            {
+                RevisionTools.RestoreVerified(draft,token);
+                draft.ModsOnly=true;
+            }
+            else
+            {
+                BuildFiles.CopyTree(Path.Combine(restore,"Client"), draft.Client,token);
+                BuildFiles.CopyTree(Path.Combine(restore,"Server"),draft.Server,token);
+            }
             var routes = Path.Combine(restore,"routes.json");
             if (File.Exists(routes))
                 foreach (var item in JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllText(routes))!)
@@ -222,6 +230,9 @@ public sealed class PackBuilder(BuildPreferences options, ModrinthService api, A
         while (true)
         {
             token.ThrowIfCancellationRequested();
+            foreach(var root in new[]{draft.Server,draft.Client})
+                foreach(var jar in BuildFiles.Files(Path.Combine(root,"mods")).Where(ModDistribution.Jar))
+                { token.ThrowIfCancellationRequested(); PackAudit.Inspect(jar); }
             log("サーバーテスト開始  修正 " + draft.Repairs.Count + " / " + options.Retries);
             try
             {
@@ -247,6 +258,12 @@ public sealed class PackBuilder(BuildPreferences options, ModrinthService api, A
                     if (MissingDependency(e.Message) is { } missing)
                         throw new InvalidDataException($"サーバーの前提MODを確認してください。{missing.Id} {missing.Range}\n" +
                             e.Message.Split('\n')[0] + @"\logs\latest.log",e);
+                    if(!Regex.IsMatch(e.Message,@"(?i)OutOfMemoryError|BindException|UnsupportedClassVersionError") &&
+                        confirm("依存関係を考慮し、一時サーバーで MOD の切り分けを実行しますか？ 最大8回の試験を行います。構成は変更しません。"))
+                    {
+                        var result=await PackAudit.Isolate(draft,java,log,token);
+                        throw new InvalidDataException(result,e);
+                    }
                     throw;
                 }
             }

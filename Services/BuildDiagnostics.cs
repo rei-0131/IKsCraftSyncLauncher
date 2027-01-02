@@ -13,6 +13,7 @@ internal sealed record BuildDiagnostics(string Cause, string Advice, string Log)
     public static string Mask(string text)
     {
         text = Regex.Replace(text,@"(?i)CURSEFORGE_API_KEY\s*[:=]\s*[^\r\n]+","CURSEFORGE_API_KEY=***");
+        text = Regex.Replace(text,@"(?i)https://(?:[\w-]+\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/[^\s""']+","[Webhook]");
         text = Secret.Replace(text,"$1***");
         return Regex.Replace(text,@"(?i)(https?://)[^\s/@]+@","$1***@");
     }
@@ -38,7 +39,7 @@ internal sealed record BuildDiagnostics(string Cause, string Advice, string Log)
         return new(Mask(cause),Mask(advice),Mask(log));
     }
 
-    private static (string,string) Diagnose(Exception ex, string text)
+    internal static (string,string) Diagnose(Exception ex, string text)
     {
         bool Has(string pattern) => Regex.IsMatch(text,pattern,RegexOptions.IgnoreCase);
         if (ex is TimeoutException or OperationCanceledException || Has("タイムアウト|timed out"))

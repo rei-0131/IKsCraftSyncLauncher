@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.IO;
@@ -76,7 +76,7 @@ namespace IKsCraftSyncLauncher.Services
                 paths.AddRange(BuildFiles.Files(target)
                     .Where(path => !path.EndsWith("pack_config.json") && !path.EndsWith("manifest_host.json")));
             }
-            foreach (string name in PackSyncPolicy.RootInitialSettingFiles.Prepend("servers.dat"))
+            foreach (string name in PackSyncPolicy.RootInitialSettingFiles)
             {
                 string path = Path.Combine(rootFolderPath, name);
                 if (File.Exists(path)) paths.Add(path);

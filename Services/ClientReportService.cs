@@ -35,10 +35,8 @@ namespace IKsCraftSyncLauncher.Services
                 ? "crashreport"
                 : "clienterror";
             string requestUrl = $"{hostUrl.TrimEnd('/')}/{endpoint}";
-            payload.Log = BuildDiagnostics.Mask(payload.Log);
-            payload.Summary = BuildDiagnostics.Mask(payload.Summary);
-            string json = JsonSerializer.Serialize(payload);
-            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var content = new ByteArrayContent(CrashReports.Serialize(payload));
+            content.Headers.ContentType = new("application/json") { CharSet = "utf-8" };
             using var request = new HttpRequestMessage(HttpMethod.Post, requestUrl)
             {
                 Content = content
@@ -137,7 +135,7 @@ namespace IKsCraftSyncLauncher.Services
             builder.AppendLine($"概要: {payload.Summary}");
             builder.AppendLine();
             builder.AppendLine("【送信内容】");
-            builder.AppendLine(payload.Log);
+            builder.AppendLine(payload.ReportType=="Crash" ? CrashReports.Logs(payload) : payload.Log);
             return builder.ToString();
         }
 

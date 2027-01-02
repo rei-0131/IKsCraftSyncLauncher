@@ -124,6 +124,13 @@ namespace IKsCraftSyncLauncher.Services
                     return null;
                 }
                 var diff = JsonSerializer.Deserialize<DiffResponse>(await response.Content.ReadAsStringAsync(cancellationToken));
+                if (diff != null)
+                {
+                    static bool Personal(string p) => string.Equals(p, "servers.dat", StringComparison.OrdinalIgnoreCase);
+                    diff.Added.RemoveAll(Personal);
+                    diff.Modified.RemoveAll(Personal);
+                    diff.Deleted.RemoveAll(Personal);
+                }
                 LastError = null;
                 return diff;
             }
@@ -421,6 +428,11 @@ namespace IKsCraftSyncLauncher.Services
                 await VerifyStagedFilesAsync(syncFiles, stagingRoot, preverifiedStagingFiles, progress, cancellationToken);
             }
 
+            foreach(var jar in syncFiles.Where(f=>ModDistribution.Jar(f.Path)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                PackAudit.Inspect(GetSafePath(stagingRoot,jar.Path),jar.Hash);
+            }
             await CommitStagedFilesAsync(syncFiles, stagingRoot, localRootPath, progress, cancellationToken);
             _appliedFiles = syncFiles.Count;
             _syncStopwatch.Stop();
@@ -901,7 +913,8 @@ namespace IKsCraftSyncLauncher.Services
                 if (!canonicalPath.Equals(normalizedPath, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException($"manifestのファイルパスが正規形ではありません: {file.Path}");
                 bool managedPath = PackSyncPolicy.IsManagedPath(normalizedPath, manifest);
-                if (!managedPath) throw new InvalidDataException($"manifestに管理対象外のパスがあります: {file.Path}");
+                // v4.4.1 以前の一覧は受理するが、クライアント固有のサーバー一覧は同期しない。
+                if (!managedPath && !normalizedPath.Equals("servers.dat", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException($"manifestに管理対象外のパスがあります: {file.Path}");
                 if (!paths.Add(normalizedPath)) throw new InvalidDataException($"manifestに重複したパスがあります: {file.Path}");
 
                 if (string.IsNullOrWhiteSpace(file.Hash) ||
@@ -1056,7 +1069,7 @@ namespace IKsCraftSyncLauncher.Services
                 }
                 catch (JsonException) { /* Unknown local files must be kept. */ }
             }
-            var targetDirs = PackSyncPolicy.Folders.Append("servers.dat");
+            var targetDirs = PackSyncPolicy.Folders;
             var hostFiles = new HashSet<string>(
                 PackSyncPolicy.GetFilesForSync(hostManifest, false).Select(f => f.Path.Replace("\\", "/")),
                 StringComparer.OrdinalIgnoreCase);
@@ -1069,11 +1082,6 @@ namespace IKsCraftSyncLauncher.Services
                 bool extended = PackSyncPolicy.Folders.Skip(4).Contains(dirName);
                 if (extended && !previous.Any(p => p.StartsWith(dirName + "/",StringComparison.OrdinalIgnoreCase))) continue;
                 string localDirPath = Path.Combine(localRootPath, dirName);
-                if (File.Exists(localDirPath) && dirName == "servers.dat" && !hostFiles.Contains("servers.dat"))
-                {
-                    if (!PackSyncPolicy.IsInitialSyncOnly("servers.dat", hostManifest)) obsolete.Add(localDirPath);
-                    continue;
-                }
                 if (!Directory.Exists(localDirPath)) continue;
                 foreach (var file in BuildFiles.Files(localDirPath))
                 {

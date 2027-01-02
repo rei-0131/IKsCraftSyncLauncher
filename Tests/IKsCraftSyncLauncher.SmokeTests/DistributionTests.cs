@@ -8,7 +8,7 @@ using IKsCraftSyncLauncher.Services;
 static class DistributionTests
 {
     static void Check(bool ok,string reason) { if(!ok) throw new Exception(reason); }
-    static readonly byte[] Data="manual-mod-fixture"u8.ToArray();
+    static readonly byte[] Data=Convert.FromHexString("504B0506"+new string('0',36));
 
     internal sealed class Fake : HttpMessageHandler
     {

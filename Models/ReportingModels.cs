@@ -12,6 +12,9 @@ namespace IKsCraftSyncLauncher.Models
         public DateTime OccurredAtUtc { get; set; } = DateTime.UtcNow;
         public string Summary { get; set; } = string.Empty;
         public string Log { get; set; } = string.Empty;
+        public string LatestLog { get; set; } = string.Empty;
+        public string Cause { get; set; } = string.Empty;
+        public string Advice { get; set; } = string.Empty;
     }
 
     public sealed class ReportReceipt

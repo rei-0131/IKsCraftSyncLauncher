@@ -16,6 +16,7 @@ namespace IKsCraftSyncLauncher.Services
     {
         public string NewVersion { get; set; } = string.Empty;
         public string Changelog { get; set; } = string.Empty;
+        public string Signature { get; set; } = "";
         public string Sha256 { get; set; } = string.Empty;
     }
 
@@ -26,9 +27,9 @@ namespace IKsCraftSyncLauncher.Services
                 .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
                 .InformationalVersion
                 .Split('+')[0]
-            ?? "4.3.1";
+            ?? "4.4.2";
         private const long MaximumUpdateBytes = 1024L * 1024 * 1024;
-        private static readonly HttpClient _httpClient = new HttpClient();
+        private static readonly HttpClient _httpClient = new(new HttpClientHandler{AllowAutoRedirect=false});
         private readonly string _clientId;
         private readonly string _clientName;
 
@@ -64,7 +65,12 @@ namespace IKsCraftSyncLauncher.Services
                     rv is not null &&
                     cv is not null)
                 {
-                    if (rv > cv) return new UpdateCheckResult { NewVersion = remoteVersion, Changelog = changelog, Sha256 = sha256 };
+                    if (rv > cv)
+                    {
+                        string sig=doc.RootElement.Text("Signature");
+                        if(!ReleaseCheck.Verify(remoteVersion,sha256,sig)) throw new InvalidDataException("更新の署名がないか無効です。ホストの EXE と .sig を確認してください。");
+                        return new UpdateCheckResult { NewVersion = remoteVersion, Changelog = changelog, Sha256 = sha256, Signature=sig };
+                    }
                 }
                 LastError = null;
                 return null;
@@ -77,9 +83,12 @@ namespace IKsCraftSyncLauncher.Services
         }
 
         // ★修正: 進行進捗表示とキャンセルトークンに対応
-        public async Task DownloadAndApplyUpdateAsync(string hostUrl, string expectedSha256, IProgress<SyncProgressInfo>? progress, CancellationToken cancellationToken)
+        public async Task DownloadAndApplyUpdateAsync(string hostUrl, UpdateCheckResult release, IProgress<SyncProgressInfo>? progress, CancellationToken cancellationToken)
         {
-            string normalizedExpectedHash = expectedSha256.Trim();
+            string normalizedExpectedHash = release.Sha256.Trim();
+            if (!Version.TryParse(release.NewVersion,out var version) || version<=Version.Parse(CurrentAppVersion) ||
+                !ReleaseCheck.Verify(release.NewVersion,normalizedExpectedHash,release.Signature))
+                throw new InvalidDataException("更新ファイルの署名またはバージョンが無効です。");
             if (normalizedExpectedHash.Length != 64 || normalizedExpectedHash.Any(character => !Uri.IsHexDigit(character)))
                 throw new InvalidDataException("ホスト側の更新EXE SHA256が未設定、または形式不正です。");
             string currentExePath = Process.GetCurrentProcess().MainModule?.FileName ?? "IKsCraftSyncLauncher.exe";
@@ -92,8 +101,8 @@ namespace IKsCraftSyncLauncher.Services
                 "IKsCraftSyncLauncher",
                 "update");
             Directory.CreateDirectory(stagingDirectory);
-            string updateExePath = Path.Combine(stagingDirectory, "update_temp.exe");
-            string batPath = Path.Combine(stagingDirectory, "updater.bat");
+            string updateExePath = Path.Combine(stagingDirectory, $"update_{Guid.NewGuid():N}.exe");
+            string batPath = Path.Combine(stagingDirectory, $"updater_{Guid.NewGuid():N}.bat");
 
             string? exeDirectory = Path.GetDirectoryName(currentExePath);
             if (string.IsNullOrEmpty(exeDirectory) || !IsDirectoryWritable(exeDirectory))

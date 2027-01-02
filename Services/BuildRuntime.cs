@@ -115,12 +115,13 @@ public static class BuildRuntime
         File.WriteAllLines(Path.Combine(destination, "server.properties"), p.Select(kv => kv.Key+"="+kv.Value));
     }
 
-    public static async Task<string> TestServerAsync(BuildDraft draft, string java, Action<string> log, CancellationToken token)
+    public static async Task<string> TestServerAsync(BuildDraft draft, string java, Action<string> log, CancellationToken token, HashSet<string>? skip=null)
     {
         string work = Path.Combine(draft.Trial, "Server-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
         BuildFiles.CopyTree(draft.Server, work, token, f =>
         {
+            if(skip?.Contains(f)==true) return false;
             var top = f.Split(Path.DirectorySeparatorChar)[0];
             return PackSyncPolicy.Folders.Contains(top, StringComparer.OrdinalIgnoreCase) ||
                 top is "libraries" or "versions" or ".fabric" or "eula.txt" ||

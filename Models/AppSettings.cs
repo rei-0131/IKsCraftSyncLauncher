@@ -34,6 +34,7 @@ namespace IKsCraftSyncLauncher.Models
     {
         public string PackName { get; set; } = "My Modpack";
         // ★追加: パックの実体ID(SharedPack.Id)。同名で再登録されたパックを検出できる。
+        public string Changes { get; set; } = "";
         public string PackId { get; set; } = string.Empty;
         public string Version { get; set; } = "1.0.0";
         public int PackVersion { get; set; } = 1;
@@ -46,6 +47,7 @@ namespace IKsCraftSyncLauncher.Models
 
     public class AppSettings
     {
+        public bool DiscordEnabled { get; set; }
         public BuildPreferences Builder { get; set; } = new();
         public string ClientInstancesFolder { get; set; } = string.Empty;
         public string LastHostUrl { get; set; } = "http://localhost:9123";

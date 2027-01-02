@@ -18,7 +18,7 @@ internal sealed class ModDistribution(ModMetadataService api)
         !url.Contains('\\') && !url.Contains('?') && !url.Contains('#') && Jar(new Uri(url).AbsolutePath);
     internal static bool DownloadUrl(string url) => CurseUrl(url) ||
         ModHistoryStore.ValidLink(url,"cdn.modrinth.com") && new Uri(url).AbsolutePath.StartsWith("/data/",StringComparison.Ordinal) && Clean(url);
-    internal static bool Page(string url) => url.Length <= 2048 && !url.Any(char.IsControl) && !url.Contains('\\') &&
+    internal static bool Page(string url) => url is not null && url.Length <= 2048 && !url.Any(char.IsControl) && !url.Contains('\\') &&
         (ModHistoryStore.ValidLink(url,"modrinth.com","www.modrinth.com") && new Uri(url).AbsolutePath.StartsWith("/mod/") ||
          ModHistoryStore.ValidLink(url,"www.curseforge.com","curseforge.com") && new Uri(url).AbsolutePath.StartsWith("/minecraft/mc-mods/"));
 

@@ -222,6 +222,7 @@ namespace IKsCraftSyncLauncher
             RefreshLocalPacks();
             _ = UpdateLoaderVersionsAsync();
 
+            _watch=new ServerWatch(_settingsService.DataDirectory);
             _pingTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             _pingTimer.Tick += async (s, e) =>
             {
@@ -231,6 +232,7 @@ namespace IKsCraftSyncLauncher
                 {
                     await CheckHostStatusAsync();
                     RemoveStaleDownloadRows();
+                    OpsTick();
                 }
                 finally
                 {
@@ -297,6 +299,7 @@ namespace IKsCraftSyncLauncher
             }
             if (_isShuttingDown) return;
             _isShuttingDown = true;
+            _opsCts?.Cancel();
             PackBuilderView.Shutdown();
 
             try
@@ -852,6 +855,9 @@ namespace IKsCraftSyncLauncher
                 try
                 {
                     string actualHash = await AppUpdater.CalculateSha256Async(_settings.AppUpdateFilePath);
+                    if(!ReleaseCheck.Verify(_settings.AppUpdateVersion,actualHash,ReleaseCheck.Read(_settings.AppUpdateFilePath)))
+                        warnings.Add("更新署名が無効です。EXE と同名の .exe.sig と版を確認してください。v4.4.0 以降は適用できません。");
+                    else ok.Add("更新EXEの署名を確認しました。");
                     bool hashChanged = !actualHash.Equals(_settings.AppUpdateSha256, StringComparison.OrdinalIgnoreCase);
                     _settings.AppUpdateSha256 = actualHash;
                     AppUpdateSha256TextBox.Text = actualHash;
@@ -971,6 +977,7 @@ namespace IKsCraftSyncLauncher
                 string packName = "Unknown";
                 string clientName = "Unknown";
                 string summary = "";
+                BuildDiagnostics? diagnosis=null;
                 string logContent = "ログが読み込めませんでした";
                 try
                 {
@@ -981,6 +988,11 @@ namespace IKsCraftSyncLauncher
                         clientName = string.IsNullOrWhiteSpace(payload.ClientName) ? "Unknown" : payload.ClientName;
                         summary = payload.Summary;
                         logContent = payload.Log;
+                        if(e.ReportType=="Crash")
+                        {
+                            logContent=CrashReports.Logs(payload);
+                            diagnosis=new BuildDiagnostics(payload.Cause,payload.Advice,logContent);
+                        }
                     }
                 }
                 catch
@@ -994,23 +1006,30 @@ namespace IKsCraftSyncLauncher
                     }
                     catch { }
                 }
-                if (logContent.Length > 2_000_000) logContent = "[先頭部分を省略しました]\n" + logContent[^2_000_000..];
                 bool isCrash = e.ReportType.Equals("Crash", StringComparison.OrdinalIgnoreCase);
                 string saveDir = Path.Combine(
                     AppDomain.CurrentDomain.BaseDirectory,
                     isCrash ? "CrashLogs" : "ClientErrorLogs");
-                Directory.CreateDirectory(saveDir);
                 string safePackName = MakeSafeFileNameComponent(packName, "UnknownPack");
                 string safeClientName = MakeSafeFileNameComponent(clientName, "UnknownClient");
                 string reportPrefix = isCrash ? "Crash" : "ClientError";
-                string fileName = $"{reportPrefix}_{safePackName}_{DateTime.Now:yyyyMMdd_HHmmss}_{safeClientName}.txt";
+                string fileName = $"{reportPrefix}_{safePackName}_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{safeClientName}.txt";
                 string savedContent =
                     $"種類: {(isCrash ? "Minecraftクラッシュ" : "ランチャーエラー")}\n" +
                     $"クライアント: {clientName}\n" +
                     $"対象パック: {packName}\n" +
                     $"概要: {summary}\n\n" +
-                    logContent;
-                File.WriteAllText(Path.Combine(saveDir, fileName), savedContent);
+                    (diagnosis?.Report ?? logContent);
+                string savedPath=Path.Combine(saveDir,fileName);
+                try
+                {
+                    Directory.CreateDirectory(saveDir);
+                    File.WriteAllText(savedPath,savedContent);
+                }
+                catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+                {
+                    savedPath="テキストの保存に失敗しました。"+ex.Message;
+                }
 
                 string reportLabel = isCrash ? "クラッシュレポート" : "クライアントエラーログ";
                 ShowTrayNotification(
@@ -1018,9 +1037,15 @@ namespace IKsCraftSyncLauncher
                     $"{clientName} ({packName})",
                     System.Windows.Forms.ToolTipIcon.Warning);
 
+                if(diagnosis!=null)
+                {
+                    var shown=diagnosis with {Log=$"送信元PC: {clientName}\n対象パック: {packName}\n概要: {summary}\n保存先: {savedPath}\n\n"+diagnosis.Log};
+                    new BuildFailureWindow(shown) { Owner=this,Title=$"クラッシュ診断  {clientName}  /  {packName}" }.ShowDialog();
+                    return;
+                }
                 ShowCopyableWindow(
                     $"⚠️ {reportLabel}受信 ({clientName})",
-                    $"送信元PC: {clientName}\n対象パック: {packName}\n概要: {summary}\n保存先: {Path.Combine(saveDir, fileName)}\n\n【ログ内容】\n{logContent}",
+                    $"送信元PC: {clientName}\n対象パック: {packName}\n概要: {summary}\n保存先: {savedPath}\n\n【ログ内容】\n{logContent}",
                     true);
             }));
         }
@@ -1169,6 +1194,13 @@ namespace IKsCraftSyncLauncher
             try
             {
                 string hash = await AppUpdater.CalculateSha256Async(dialog.FileName, progress: new UiProgress(this));
+                string version=System.Diagnostics.FileVersionInfo.GetVersionInfo(dialog.FileName).ProductVersion??"";
+                if(!ReleaseCheck.Verify(version,hash,ReleaseCheck.Read(dialog.FileName)))
+                {
+                    System.Windows.MessageBox.Show("更新ファイルの署名を確認できません。対応する .exe.sig を同じフォルダに置いてください。");
+                    return;
+                }
+                AppUpdateVersionTextBox.Text=version;
                 AppUpdateFileTextBox.Text = dialog.FileName;
                 AppUpdateSha256TextBox.Text = hash;
                 _settings.AppUpdateFilePath = dialog.FileName;
@@ -1203,8 +1235,13 @@ namespace IKsCraftSyncLauncher
             var m = await Task.Run(() => new ManifestBuilder { Progress = new UiProgress(this) }
                 .BuildManifestAsync(pack.FolderPath, calculateHash: true, initialSyncOnlyPatterns: patterns));
             m.PackName = pack.Name; m.PackId = pack.Id; m.MinecraftVersion = pack.MinecraftVersion; m.Loader = $"{pack.LoaderType.ToLowerInvariant()}-{pack.LoaderVersion}"; m.AllocatedMemoryGb = pack.AllocatedMemoryGb; m.PackVersion = pack.PackVersion; m.InitialSyncOnlyPatterns = patterns;
+            var previous=RevisionTools.Load(pack.FolderPath);
+            m.Changes=RevisionTools.Changes(previous,m);
+            if(!isNew && m.Changes!="変更なし" && Directory.Exists(pack.ServerFolderPath))
+                await Task.Run(()=>RevisionTools.Backup(pack.ServerFolderPath,default));
             SetBusy("配信用ファイル一覧を保存中");
             await WriteJsonAtomicallyAsync(Path.Combine(pack.FolderPath, "manifest_host.json"), m);
+            if(_settings.DiscordEnabled && m.Changes!="変更なし") _=ServerWatch.NotifyAsync($"パック更新  {pack.Name} v{pack.PackVersion}");
         }
 
         private List<string> GetInitialSyncOnlyPatternsFromEditor()
@@ -1933,6 +1970,7 @@ namespace IKsCraftSyncLauncher
                         PlayerListText.ToolTip = names;
                         PlayerListText.Visibility = Visibility.Visible;
                     }
+                    if (_reservation?.Host==hostUrl) _=Dispatcher.BeginInvoke(new Action(OfferReservedPack));
                     if (_lastMcServerStatus != "Running")
                         ShowTrayNotification("Minecraftサーバー起動完了", "マルチプレイサーバーに参加できます。");
                 }
@@ -2288,7 +2326,7 @@ namespace IKsCraftSyncLauncher
                         _syncCts = new CancellationTokenSource();
                         DisplayProgress(SyncProgressInfo.Stage("更新ファイルの応答を待っています"), true);
 
-                        await updater.DownloadAndApplyUpdateAsync(hostUrl, updateResult.Sha256, updateProgress, _syncCts.Token);
+                        await updater.DownloadAndApplyUpdateAsync(hostUrl, updateResult, updateProgress, _syncCts.Token);
                         return;
                     }
                     catch (OperationCanceledException) when (_syncCts?.IsCancellationRequested == true)
@@ -2633,7 +2671,6 @@ namespace IKsCraftSyncLauncher
                 string path = Path.Combine(folder, dir);
                 if (Directory.Exists(path)) result.AddRange(Directory.GetFiles(path, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(folder, f).Replace("\\", "/")));
             }
-            if (File.Exists(Path.Combine(folder, "servers.dat"))) result.Add("servers.dat");
             foreach (string settingFile in PackSyncPolicy.RootInitialSettingFiles)
             {
                 if (File.Exists(Path.Combine(folder, settingFile))) result.Add(settingFile);
@@ -2751,7 +2788,7 @@ namespace IKsCraftSyncLauncher
             if (hostM == null)
             {
                 string offlineReason = client.LastError != null ? $"\n[理由] {client.LastError}" : "";
-                if (System.Windows.MessageBox.Show($"サーバーがオフラインです。{offlineReason}\nローカルのデータで起動しますか？", "オフライン起動", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes) await QuickVerifyAndLaunchAsync(selectedPack, folder, localM, null);
+                if (System.Windows.MessageBox.Show($"サーバーがオフラインです。{offlineReason}\nローカルのデータで起動しますか？", "オフライン起動", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes) await QuickVerifyAndLaunchAsync(selectedPack, folder, localM, null, usedHostUrl);
                 return;
             }
 
@@ -2858,11 +2895,11 @@ namespace IKsCraftSyncLauncher
             }
             else
             {
-                await QuickVerifyAndLaunchAsync(selectedPack, folder, localM, hostM);
+                await QuickVerifyAndLaunchAsync(selectedPack, folder, localM, hostM, usedHostUrl);
             }
         }
 
-        private async Task QuickVerifyAndLaunchAsync(string selectedPack, string folder, ModpackManifest localM, ModpackManifest? hostM)
+        private async Task QuickVerifyAndLaunchAsync(string selectedPack, string folder, ModpackManifest localM, ModpackManifest? hostM, string hostUrl)
         {
             ResultTextBox.Text += "起動前チェックを行っています...\n";
             var targetFiles = PackSyncPolicy.GetFilesForSync(hostM ?? localM, false).ToList();
@@ -2892,13 +2929,13 @@ namespace IKsCraftSyncLauncher
             {
                 if (hostM == null) { System.Windows.MessageBox.Show("ファイルが欠損していますが、サーバーがオフラインのため修復できません。"); return; }
                 ResultTextBox.Text += "不足しているファイルを自動修復しています...\n";
-                await ExecuteSyncAndRegisterAsync(HostUrlTextBox.Text, selectedPack, hostM, "自動修復", "起動前チェックで不足ファイルを修復しました。", missingFiles);
+                await ExecuteSyncAndRegisterAsync(hostUrl, selectedPack, hostM, "自動修復", "起動前チェックで不足ファイルを修復しました。", missingFiles);
                 return;
             }
 
             try
             {
-                await EnsureServersDatExistsAsync(folder); await EnsureLanguageSettingAsync(folder);
+                await PrepareMinecraftSettingsAsync(folder, hostUrl);
                 var launcher = new LauncherService();
                 launcher.RegisterProfile(
                     GetLauncherProfileName(selectedPack, localM),
@@ -3040,7 +3077,7 @@ namespace IKsCraftSyncLauncher
 
                 CancelSyncButton.Visibility = Visibility.Visible;
                 progress.Report(SyncProgressInfo.Stage("ゲームの設定を準備中", "起動準備中"));
-                await EnsureServersDatExistsAsync(clientFolder); await EnsureLanguageSettingAsync(clientFolder);
+                await PrepareMinecraftSettingsAsync(clientFolder, hostUrl);
 
                 string expectedId = GetActualVersionId(hostManifest.Loader, hostManifest.MinecraftVersion);
                 if (!Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft", "versions", expectedId)))
@@ -3446,8 +3483,6 @@ namespace IKsCraftSyncLauncher
             string hostUrl,
             ClientReportPayload payload)
         {
-            if (payload.Log.Length > 1_800_000)
-                payload.Log = "[先頭部分を省略しました]\n" + payload.Log[^1_800_000..];
 
             try
             {
@@ -3495,32 +3530,18 @@ namespace IKsCraftSyncLauncher
                 sendToHost: true);
         }
 
-        private async Task EnsureServersDatExistsAsync(string clientFolder)
+        private async Task PrepareMinecraftSettingsAsync(string clientFolder, string hostUrl)
         {
-            string p = Path.Combine(clientFolder, "servers.dat"); if (File.Exists(p)) return;
-            byte[] bytes = new byte[] {
-                0x0A, 0x00, 0x00,
-                0x09, 0x00, 0x07, 0x73, 0x65, 0x72, 0x76, 0x65, 0x72, 0x73,
-                0x0A, 0x00, 0x00, 0x00, 0x01,
-
-                0x08, 0x00, 0x04,
-                0x6E, 0x61, 0x6D, 0x65,
-                0x00, 0x03,
-                0x69, 0x6B, 0x73,
-
-                0x08, 0x00, 0x02,
-                0x69, 0x70,
-                0x00, 0x0C,
-                0x32, 0x35, 0x2E, 0x30, 0x2E, 0x32, 0x32, 0x33, 0x2E, 0x31, 0x36, 0x32,
-
-                0x01, 0x00, 0x06,
-                0x68, 0x69, 0x64, 0x64, 0x65, 0x6E,
-                0x00,
-
-                0x00,
-                0x00
-            };
-            await File.WriteAllBytesAsync(p, bytes);
+            try
+            {
+                string address = await MinecraftServerList.UpdateAsync(clientFolder,hostUrl);
+                ResultTextBox.AppendText($"[マルチプレイ] IKs   {address}\n");
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                ResultTextBox.AppendText($"[注意] IKs を登録できませんでした。既存のサーバー一覧を維持します。{ex.Message}\n");
+            }
+            await EnsureLanguageSettingAsync(clientFolder);
         }
 
         private async Task EnsureLanguageSettingAsync(string clientFolder, string langCode = "ja_jp")
@@ -3538,7 +3559,8 @@ namespace IKsCraftSyncLauncher
         private void StartCrashMonitor(string packFolder, string packName)
         {
             string hostUrl = HostUrlTextBox.Text;
-            string crashDir = Path.Combine(packFolder, "crash-reports");
+            var startedUtc=DateTime.UtcNow;
+            string crashDir = SyncClient.GetSafePath(packFolder, "crash-reports");
             if (!Directory.Exists(crashDir)) Directory.CreateDirectory(crashDir);
 
             _crashWatcher?.Dispose();
@@ -3547,8 +3569,10 @@ namespace IKsCraftSyncLauncher
             {
                 try
                 {
-                    string? logContent = await ReadCrashReportWhenStableAsync(e.FullPath);
-                    if (logContent == null) return;
+                    var path=SyncClient.GetSafePath(packFolder,Path.Combine("crash-reports",Path.GetFileName(e.FullPath)));
+                    string? logContent = await ReadCrashReportWhenStableAsync(path);
+                    var latest=await CrashReports.LatestAsync(packFolder,startedUtc);
+                    if(string.IsNullOrWhiteSpace(logContent)) logContent="[クラッシュレポートの読み取りが完了しませんでした]";
                     var payload = new ClientReportPayload
                     {
                         ReportType = "Crash",
@@ -3558,6 +3582,7 @@ namespace IKsCraftSyncLauncher
                         PackName = packName,
                         OccurredAtUtc = DateTime.UtcNow,
                         Summary = $"Minecraftのクラッシュを検知しました: {Path.GetFileName(e.FullPath)}",
+                        LatestLog = latest,
                         Log = logContent
                     };
                     await SendClientReportAndShowReceiptAsync(hostUrl, payload);
@@ -3572,7 +3597,6 @@ namespace IKsCraftSyncLauncher
 
         private static async Task<string?> ReadCrashReportWhenStableAsync(string path)
         {
-            const long maximumBytes = 2L * 1024 * 1024;
             long previousLength = -1;
 
             for (int attempt = 0; attempt < 8; attempt++)
@@ -3588,17 +3612,13 @@ namespace IKsCraftSyncLauncher
                         8192,
                         FileOptions.Asynchronous | FileOptions.SequentialScan);
 
-                    if (stream.Length != previousLength)
+                    if (stream.Length == 0 || stream.Length != previousLength)
                     {
                         previousLength = stream.Length;
                         continue;
                     }
 
-                    bool truncated = stream.Length > maximumBytes;
-                    if (truncated) stream.Position = stream.Length - maximumBytes;
-                    using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-                    string text = await reader.ReadToEndAsync();
-                    return truncated ? "[先頭部分を省略しました]\n" + text : text;
+                    return await CrashReports.ReadAsync(stream,true);
                 }
                 catch (IOException)
                 {

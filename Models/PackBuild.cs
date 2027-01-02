@@ -97,5 +97,6 @@ public sealed class BuildDraft(BuildRecipe recipe, string directory)
     public string ServerState { get; set; } = "";
     public Dictionary<string,string> Routes { get; } = [];
     public List<string> Repairs { get; } = [];
+    public bool ModsOnly {get;set;}
     public bool Restored { get; set; }
 }

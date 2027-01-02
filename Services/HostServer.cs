@@ -162,7 +162,8 @@ namespace IKsCraftSyncLauncher.Services
         private readonly HostFileLogger _fileLogger;
 
         /// <summary>受信レポートの永続化先(ホストUIの「レポートフォルダを開く」用)。</summary>
-        public string ReportsDirectory => Path.Combine(_dataDirectory, "reports");
+        internal string? RequestDirectory {get;init;}
+        public string ReportsDirectory => Path.Combine(RequestDirectory??_dataDirectory, "reports");
 
         private sealed class ActivePackContent
         {
@@ -564,6 +565,11 @@ namespace IKsCraftSyncLauncher.Services
             string clientIp = req.RemoteEndPoint?.Address.ToString() ?? "Unknown";
             try
             {
+                if(requestPath=="/mod-request")
+                {
+                    res.StatusCode=await Discovery.Receive(req,RequestDirectory??_dataDirectory);
+                    return;
+                }
                 if (requestPath == "/mod-history")
                 {
                     if (req.HttpMethod != "GET") { res.StatusCode = 405; return; }
@@ -640,11 +646,27 @@ namespace IKsCraftSyncLauncher.Services
                         try { appUpdateSha256 = await GetAppUpdateSha256Async(settings.AppUpdateFilePath); }
                         catch (Exception ex) { LogRequest(req, $"更新EXEのSHA256自動計算に失敗: {ex.Message}"); }
                     }
-                    var responseObj = new { Version = settings.AppUpdateVersion, Changelog = settings.AppUpdateChangelog, Sha256 = appUpdateSha256 };
+                    var responseObj = new { Version = settings.AppUpdateVersion, Changelog = settings.AppUpdateChangelog, Sha256 = appUpdateSha256, Signature=ReleaseCheck.Read(settings.AppUpdateFilePath) };
                     await SendJsonResponseAsync(res, JsonSerializer.Serialize(responseObj));
                     return;
                 }
-                else if (requestPath == "/appupdate") { LogRequest(req, "ランチャー更新用EXEのダウンロードを要求されました。"); if (File.Exists(settings.AppUpdateFilePath)) { res.ContentType = "application/vnd.microsoft.portable-executable"; using var fs = File.OpenRead(settings.AppUpdateFilePath); res.ContentLength64 = fs.Length; await fs.CopyToAsync(res.OutputStream); } else res.StatusCode = 404; return; }
+                else if (requestPath == "/appupdate")
+                {
+                    string path=settings.AppUpdateFilePath;
+                    if(!File.Exists(path)){res.StatusCode=404;return;}
+                    using var fs=File.OpenRead(path);
+                    string hash=Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(fs));
+                    if(!ReleaseCheck.Verify(settings.AppUpdateVersion,hash,ReleaseCheck.Read(path)))
+                    {
+                        LogRequest(req,"署名を確認できない更新EXEの配信を中止しました。");
+                        res.StatusCode=403;return;
+                    }
+                    fs.Position=0;
+                    res.ContentType="application/vnd.microsoft.portable-executable";
+                    res.ContentLength64=fs.Length;
+                    await fs.CopyToAsync(res.OutputStream);
+                    return;
+                }
 
                 if (requestPath == "/packs")
                 {
@@ -1030,7 +1052,7 @@ namespace IKsCraftSyncLauncher.Services
             string reportType,
             AppSettings settings)
         {
-            const long maximumReportBytes = 2L * 1024 * 1024;
+            const long maximumReportBytes = CrashReports.MaxBytes;
             if (req.ContentLength64 < 0 || req.ContentLength64 > maximumReportBytes)
             {
                 res.StatusCode = 413;
@@ -1049,15 +1071,17 @@ namespace IKsCraftSyncLauncher.Services
             try
             {
                 ClientReportPayload? payload = JsonSerializer.Deserialize<ClientReportPayload>(json);
-                if (payload != null && !string.IsNullOrWhiteSpace(payload.ClientId))
+                if (payload != null)
                 {
-                    displayName = TrackKnownClient(
-                        settings,
-                        payload.ClientId,
-                        payload.ClientName,
-                        payload.LauncherVersion,
-                        payload.PackName);
-                    payload.ClientName = displayName;
+                    payload.ReportType=reportType;
+                    CrashReports.Sanitize(payload);
+                    if (!string.IsNullOrWhiteSpace(payload.ClientId))
+                    {
+                        displayName = TrackKnownClient(settings,payload.ClientId,payload.ClientName,
+                            payload.LauncherVersion,payload.PackName);
+                        payload.ClientName = displayName;
+                    }
+                    if(reportType=="Crash") CrashReports.Analyze(payload,RequestDirectory??_dataDirectory);
                     json = JsonSerializer.Serialize(payload);
                 }
             }
